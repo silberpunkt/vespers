@@ -1045,6 +1045,7 @@
     if (BLUE.measure) { ta.style.width = BLUE.measure; ta.style.maxWidth = '100%'; return; }
     if (!BLUE.cols) { ta.style.width = '100%'; return; }
     var cs = getComputedStyle(ta), probe = document.createElement('span');
+    probe.id = 'bk-probe';                              // one of his: it measures at his own size, as the box it measures for (1 xii)
     probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
     probe.style.fontFamily = cs.fontFamily; probe.style.fontSize = cs.fontSize; probe.style.fontWeight = cs.fontWeight;   // longhands: the computed `font` shorthand can come back empty (Gecko)
     probe.style.letterSpacing = cs.letterSpacing;
@@ -1070,9 +1071,15 @@
   // curtain on the context ... and as well, to compress it down ... I suppose it could reset on submit ... that setting of the
   // windowshade is relieved when it is rolled-up"): the glass keeps its self-expanding nature until the corner is dragged; a dragged
   // height holds, propped up or mooshed down, over anything typed, and is relieved on send and when the box is hidden.
-  var shade = 0;
+  var shade = 0, fitOwed = false;
   function fit() {                                      // grows line by line, like the real one, to the same ceiling -- unless the shade is set
     var tcs = getComputedStyle(ta); blue.style.paddingBottom = Math.max(0, Math.round(0.75 * (parseFloat(tcs.fontSize) || 14) - (parseFloat(tcs.paddingBottom) || 0) - BLUE.level)) + 'px';   // room under the last line: most of a g's height, as the app's own box leaves (user1, 24 xi: the descender sat one slim pixel over his head)
+    // NOT WHILE HIDDEN (2 xii 2026): a box out of sight measures 0, and once that 0 was set and kept, so the bluebox took no click
+    // when it was shown again. Hidden (rolled up, or folded behind his tile), it is not measured; it is measured when it is shown.
+    // Found in the eyes the same day: Bela pasted with the bluebox rolled up, then rolled down by its own button. Old: 0 px, the
+    // click not taken. Guarded: 48 px, the click taken; and so in three other ways in and out (bluebox-guard.js, in __scratch).
+    if (!ta.getClientRects().length) { fitOwed = true; return; }
+    fitOwed = false;
     if (shade) { ta.style.height = shade + 'px'; placeBlue(); return; }
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, maxH) + 'px';
@@ -1088,6 +1095,7 @@
     if (screw) placeScrew();                            // the screwbox rides in the same place
     blue.style.display = blueState.show ? 'block' : 'none';
     if (!blueState.show) { if (prev) { prev.style.display = 'none'; prevBurst = ''; } return; }
+    if (fitOwed && ta.getClientRects().length) { fit(); return; }   // shown again after a measuring was missed: measured now (fit places him after)
     var br = box.getBoundingClientRect(), w = blueState.w || defaultW;
     blue.style.width = w + 'px';
     blue.style.left = Math.round(br.left + br.width / 2 - w / 2 + blueState.dx) + 'px';
@@ -1982,7 +1990,7 @@
   function screwMeasure() {
     var cs = getComputedStyle(ta);
     P.fs = 'font-family:' + cs.fontFamily.replace(/"/g, "'") + ';font-size:' + cs.fontSize + ';letter-spacing:' + cs.letterSpacing + ';line-height:1';
-    var probe = document.createElement('span');
+    var probe = document.createElement('span'); probe.id = 'bk-probe';   // measures at his own size (1 xii)
     probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;' + P.fs;
     probe.textContent = new Array(41).join('0'); document.body.appendChild(probe);
     P.cw = probe.getBoundingClientRect().width / 40; probe.remove();
@@ -2817,6 +2825,39 @@
   function live() { return window.__belaGen === GEN; }
   function listen(target, type, fn, opts) { var w = function (e) { if (!live()) return; return fn.call(this, e); }; target.addEventListener(type, w, opts); listeners.push([target, type, w, opts]); return w; }
   function unlistenAll() { listeners.forEach(function (l) { try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {} }); listeners = []; }
+  // THE PAGE'S OWN SIZE (user1, 1 xii 2026: "assist the window to support its native Browser Zoom In/Out"). Ctrl and the wheel, or
+  // Ctrl and + or - or 0, make the whole page larger or smaller, a step at a time and with no motion. The root itself is zoomed, so
+  // the page reflows as a browser's own zoom would: lines re-wrap to the room they now have. Kept in this browser (blinken-zoom);
+  // when Bela is taken down the page returns to its own size.
+  // GATHERED (user1, 1 xii 2026: "It does feel too heavy"): the steps are counted in his status line as they come, and the page is
+  // laid out once, when the wheel or the keys have been quiet for ZOOM_QUIET ms. A reflow of the whole chat per notch was the weight.
+  // HIS OWN SIZE (user1, 1 xii 2026: "he would be better off sizing himself internally, because pages can be very changeful. To keep
+  // his ship in shape and to his limits"): everything of his that hangs from the body (the box, the bluebox, the screw, the cards,
+  // the sheets he lays over the page) is given the page's zoom inverted, so it stands at its own size whatever the page's, and in
+  // the same pixels as the window and every rectangle he measures. Tried in the eyes, 1 xii: page at 1.25, he at 0.8, a place
+  // measured on the page and given to him landed on it exactly.
+  var ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3], zoomAt = ZOOMS.indexOf(1), zoomAcc = 0, zoomNow = null, zoomT = 0, zoomOwn = null, ZOOM_QUIET = 450;
+  try { var z0 = ZOOMS.indexOf(+localStorage.getItem('blinken-zoom')); if (z0 >= 0) zoomAt = z0; } catch (e) {}
+  function zoomSay() { var z = ZOOMS[zoomAt]; eatLabel.textContent = 'page ' + (z === zoomNow ? '' : '→ ') + Math.round(z * 100) + '%'; }
+  function zoomSet(quiet) {                             // the one reflow
+    clearTimeout(zoomT); zoomT = 0;
+    var z = ZOOMS[zoomAt];
+    if (z !== zoomNow) {
+      zoomNow = z;
+      if (!zoomOwn) { zoomOwn = document.createElement('style'); zoomOwn.id = 'bk-zoom-own'; document.head.appendChild(zoomOwn); }
+      zoomOwn.textContent = z === 1 ? '' : '#blinken-clock, body > [id^="bk-"] { zoom: ' + (1 / z) + ' !important }';
+      document.documentElement.style.zoom = z === 1 ? '' : String(z);
+      try { localStorage.setItem('blinken-zoom', String(z)); } catch (e) {}
+      if (!quiet) { window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('bk-zoom')); }   // what he lays over the page measures again; an unplaced DOWN finds the composer again
+    }
+    if (!quiet) zoomSay();
+  }
+  function zoomStep(d) { zoomAt = Math.max(0, Math.min(ZOOMS.length - 1, zoomAt + d)); zoomSay(); clearTimeout(zoomT); zoomT = setTimeout(zoomSet, ZOOM_QUIET); }
+  listen(window, 'wheel', function (e) { if (!e.ctrlKey) return; e.preventDefault(); zoomAcc += e.deltaY; if (Math.abs(zoomAcc) >= 50) { zoomStep(zoomAcc < 0 ? 1 : -1); zoomAcc = 0; } }, { passive: false, capture: true });   // a wheel's notch is one step; a pad's small strokes add up to one
+  listen(window, 'keydown', function (e) { if (!e.ctrlKey || e.altKey || e.metaKey) return; var k = e.key; if (k === '=' || k === '+') zoomStep(1); else if (k === '-' || k === '_') zoomStep(-1); else if (k === '0') { zoomAt = ZOOMS.indexOf(1); zoomStep(0); } else return; e.preventDefault(); e.stopPropagation(); }, true);
+  listeners.push([{ removeEventListener: function () { clearTimeout(zoomT); document.documentElement.style.zoom = ''; if (zoomOwn) zoomOwn.remove(); } }, 'zoom', null, null]);   // unlistenAll, called when Bela is taken down, gives the page back its own size
+  (function () { var old = document.getElementById('bk-zoom-own'); if (old) old.remove(); })();   // an older paste's
+  zoomSet(true);
   (function () {                                        // what an older paste left in the page: its blocks, its bands, its sheets
     var i, all;
     all = document.querySelectorAll('pre[data-bk-wyrd], [data-bk-wyrd-box]'); for (i = 0; i < all.length; i++) all[i].remove();
@@ -5385,12 +5426,22 @@
   var box = document.getElementById('blinken-clock');
   if (!box) { console.log('[flap] Bela is not hung; paste vespers.js whole'); return; }
 
-  function here() { return { left: box.offsetLeft, top: box.offsetTop }; }
+  // BY PROPORTION (user1, 1 xii 2026: "he must notice when the page is maximized ... When summoned, he does not remember his last
+  // dragplacement, or the alt-placement in his flapup/flapdown"). A place is kept as how far across and how far down the free
+  // room he stands (fx, fy: 0 at the left or top edge, 1 at the right or bottom), with the pixels beside it for an older reader.
+  // So a window made larger or smaller takes him along in the same balance, and he comes back to the same spot when it is
+  // restored. Only a drag writes a place (shift on the flap sets DOWN to follow the composer again). A window's resizing, a squeeze
+  // into a smaller window, a pupation, a click on a head button, never do.
+  function room() { return { w: Math.max(0, window.innerWidth - box.offsetWidth), h: Math.max(0, window.innerHeight - box.offsetHeight) }; }
+  function part(v, n) { return n ? Math.round(Math.max(0, Math.min(1, v / n)) * 10000) / 10000 : 0; }
+  function frac(p) { var r = room(); return { fx: part(p.left, r.w), fy: part(p.top, r.h) }; }
+  function here() { var p = { left: box.offsetLeft, top: box.offsetTop }, f = frac(p); p.fx = f.fx; p.fy = f.fy; return p; }
+  var cur = null;                                     // the balance he stands at now; a resizing of the window keeps it
   var S = null;
   try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!S || (S.at !== 'up' && S.at !== 'down')) S = { at: 'up', up: here(), down: null };
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-  function keep() { S[S.at] = here(); save(); }      // this station is wherever he is now
+  function keep() { S[S.at] = here(); cur = { fx: S[S.at].fx, fy: S[S.at].fy }; save(); }      // this station is wherever he is now
 
   function frame() { return document.querySelector(FRAME); }
   function target() {                                 // his top-left, head under the frame
@@ -5404,14 +5455,32 @@
       top:  Math.max(0, Math.min(window.innerHeight - box.offsetHeight, p.top))
     };
   }
-  function moveTo(p) {
-    p = inside(p);
-    box.style.left = p.left + 'px'; box.style.top = p.top + 'px';
-    box.style.right = 'auto'; box.style.bottom = 'auto';
-    try { localStorage.setItem('blinken-hung', JSON.stringify(p)); } catch (e) {}
-    window.dispatchEvent(new Event('resize'));         // Bela's own onResize carries the bluebox along
+  function spot(s) {                                  // a kept place, in the window as it is now
+    if (s && s.fx != null) { var r = room(); return { left: Math.round(s.fx * r.w), top: Math.round(s.fy * r.h) }; }
+    return inside(s);                                 // an older place, in pixels only
+  }
+  function stand(p) { box.style.left = p.left + 'px'; box.style.top = p.top + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; }
+  function moveTo(s) {
+    var p = spot(s);
+    stand(p);
+    cur = s.fx != null ? { fx: s.fx, fy: s.fy } : frac(p);
+    window.dispatchEvent(new Event('resize'));         // Bela's own onResize carries the bluebox along. Nothing is written: the place he was squeezed to is not his place (1 xii)
     paint();
   }
+  // the window resized: he keeps his balance in it. Heard before Bela's own listeners (capture), so the bluebox follows him at once.
+  // The resize events Bela and the page send themselves come with the window unchanged, and are let pass.
+  var winW = window.innerWidth, winH = window.innerHeight;
+  function onWindow() {
+    if (window.innerWidth === winW && window.innerHeight === winH) return;
+    winW = window.innerWidth; winH = window.innerHeight;
+    if (S.at === 'down' && !S.down) { requestAnimationFrame(follow); return; }   // an unplaced DOWN follows the composer, once it has moved
+    if (!cur) cur = frac(here());
+    stand(spot(cur));
+  }
+  function follow() { if (S.at === 'down' && !S.down && box.isConnected) { var t = target(); if (t) moveTo(t); } }
+  function onZoom() { requestAnimationFrame(follow); }   // the page's zoom moves the composer too
+  window.addEventListener('resize', onWindow, true);
+  window.addEventListener('bk-zoom', onZoom);
 
   var btn = document.createElement('span');
   btn.id = 'bk-flap';
@@ -5452,6 +5521,7 @@
     var r1 = pup.getBoundingClientRect(), p = { left: box.offsetLeft + (r0.left - r1.left), top: box.offsetTop + (r0.top - r1.top) };
     p.left = Math.max(0, Math.min(window.innerWidth - box.offsetWidth, p.left)); p.top = Math.max(0, Math.min(window.innerHeight - box.offsetHeight, p.top));
     box.style.left = p.left + 'px'; box.style.top = p.top + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto';   // the box moves around the button, not the button with the box
+    cur = frac(p);                                     // his balance, for a resizing; not a placing, so nothing is kept (1 xii)
     window.dispatchEvent(new Event('resize'));         // the bluebox and the rest learn the new shape
   }
   pup.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); });
@@ -5483,11 +5553,22 @@
   btn.addEventListener('pointerleave', function () { btn.style.borderColor = '#1d2026'; });
 
   var head = document.getElementById('bk-head');      // a drag by the head is a placing: keep it
-  function dragged() { setTimeout(keep, 0); }
-  if (head) head.addEventListener('pointerup', dragged);
-  var land = S[S.at] || (S.at === 'down' ? target() : null);   // at paste: his station's true spot
-  if (land) moveTo(land);
+  var from = '';                                      // where a press on the head began: a press that moved nothing (a click on a head button) is not a placing (1 xii)
+  function pressed() { from = box.offsetLeft + ',' + box.offsetTop; }
+  function dragged() { setTimeout(function () { if (box.offsetLeft + ',' + box.offsetTop !== from) keep(); }, 0); }
+  if (head) { head.addEventListener('pointerdown', pressed); head.addEventListener('pointerup', dragged); }
   save(); paint();
+  // at paste: his station, once the page and his own rows below have settled (user1, 1 xii: "When summoned, he does not remember").
+  // He is kept out of sight for those two frames, so he does not show at an old spot and then jump.
+  box.style.visibility = 'hidden';
+  requestAnimationFrame(function () { requestAnimationFrame(function () {
+    try {
+      if (!box.isConnected) return;
+      winW = window.innerWidth; winH = window.innerHeight;
+      var land = S[S.at] || (S.at === 'down' ? target() : null);
+      if (land) moveTo(land); else cur = frac(here());
+    } finally { box.style.visibility = ''; }
+  }); });
 
   // ================= THE BAR'S ROWS (user1, 23 xi 2026) =================
   // "In computer applications, the status bar is always at the very bottom, as if the last word." The status line (#bk-eat)
@@ -5775,7 +5856,7 @@
     rowsStop = function () { if (keysStyle) keysStyle.remove(); eatObs.disconnect(); inkObs.disconnect(); window.removeEventListener('resize', fitEat); window.removeEventListener('resize', rosePlace); bbStyle.remove(); roseStyle.remove(); if (card) card.remove(); if (roseCard) roseCard.remove(); };
   })();
 
-  function stop() { btn.remove(); if (head) head.removeEventListener('pointerup', dragged); delete window.__flapStop; if (rowsStop) rowsStop(); }
+  function stop() { btn.remove(); if (head) { head.removeEventListener('pointerup', dragged); head.removeEventListener('pointerdown', pressed); } window.removeEventListener('resize', onWindow, true); window.removeEventListener('bk-zoom', onZoom); delete window.__flapStop; if (rowsStop) rowsStop(); }
   window.__flapStop = stop;
   var bela = window.__blinkenStop;                    // Bela's ✕ takes the flap down with him
   if (bela && !bela._flap) {

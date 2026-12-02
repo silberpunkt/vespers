@@ -2190,7 +2190,7 @@
   function makeLunettes(host, storeKey, apply, row, extra) {
     var look = {}; for (var hk in HOUSE) look[hk] = HOUSE[hk];
     try { var lk = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (lk) for (var q in lk) look[q] = lk[q]; } catch (e) {}
-    var stack = document.createElement('div');
+    var stack = document.createElement('div'); stack.className = 'bk-lunettes';   // named, so Console Gray can set them aside (2 xii)
     stack.style.cssText = row
       ? 'position:absolute;right:24px;top:6px;display:flex;gap:5px;align-items:center'          // held up to the blue line
       : 'position:absolute;right:24px;top:12px;display:flex;flex-direction:column;gap:9px;align-items:flex-end';
@@ -2862,7 +2862,7 @@
     var i, all;
     all = document.querySelectorAll('pre[data-bk-wyrd], [data-bk-wyrd-box]'); for (i = 0; i < all.length; i++) all[i].remove();
     ['data-bk-wyrd-pad', 'data-bk-vid-pad', 'data-bk-flag-pad', 'data-bk-wyrd-host'].forEach(function (a) { var el = document.querySelectorAll('[' + a + ']'); for (var k = 0; k < el.length; k++) { el[k].removeAttribute(a); el[k].style.paddingTop = ''; el[k].style.paddingLeft = ''; el[k].style.paddingRight = ''; } });
-    ['bk-tilts', 'bk-ring-sheet', 'bk-pad-style', 'bk-pupa-style'].forEach(function (id) { var el = document.getElementById(id); if (el) el.remove(); });
+    ['bk-tilts', 'bk-ring-sheet', 'bk-pad-style', 'bk-pupa-style', 'bk-con-style'].forEach(function (id) { var el = document.getElementById(id); if (el) el.remove(); });
   })();
   function voiceOk() { return typeof window.ECOUTER === 'object' && !!window.ECOUTER && typeof window.ECOUTER.tint === 'function'; }   // asked when needed: the library at the foot runs after this IIFE
   var voiceState = { tint: false, mode: 'vivificat', room: 'none', glow: 1, vivid: 0.6, machine: false, sex: 'female', rate: 1, beeps: false, cast: '', volume: 0.8, songs: {},   // cast: one of Ecouter's eight voices, or '' for the house voice; volume, Ecouter's and the machine's alike; songs: each voice's own Song, where one was set
@@ -5266,9 +5266,316 @@
   function gaugesStop() { clearInterval(gaugeTimer); gaugeTimer = null; try { if (gaugeLongObs) gaugeLongObs.disconnect(); } catch (e) {} gaugeBox.remove(); }
   gaugesStart();
   setTimeout(lampSay, 0);                               // after the library at the foot has run
+
+  // ================= THE CONSOLE (user1, 2 xii 2026) =================
+  // "a fourth row of buttons is now needed for this one, Console: [>_] ... It would swap Bluebox entirely to a gray color. We would
+  // suddenly be talking to console, and what it would futurely report. It could init by saying: [bela console] Ready. ... I will now
+  // paste in a paste, or run a command, or test, quite without opening the vast armored door." Pressed, the bluebox turns Console
+  // Gray: its own words are set aside, untouched, and the console stands in their place, the scrollback above and its line below.
+  //   Enter runs; Shift+Enter makes a new line; a pasted block runs whole. Ctrl+Up runs the last again; Up on the first line and Down
+  //   on the last walk the history (the last 100, kept: blinken-console). Ctrl+L clears the scrollback; Esc, or [>_] again, goes back.
+  //   It runs in the page's own global scope, as a paste in DevTools does: var and function stay; let and const do not outlive their
+  //   run, and need not ("behave cleanly with memory. Never let or const", user1). await at the top is allowed. $_ is the last result;
+  //   $ and $$ find elements, where the page has none of its own. No copy(): his clipboard is his (user1, 2 xii).
+  //   What Bela and the page log, and their errors, are told here too, from the paste on, and still go to the real console.
+  //   A Bela pasted here renews him ("a portal that opens and closes itself cleanly ... upon replacing itself gracefully"): the
+  //   scrollback is handed to the new one, the old one goes, and the new one opens his console where it was.
+  //   Nothing typed here can be sent: the console's line is its own, and the bluebox's words wait behind it.
+  var CON = { bg: '#2a2c30', line: '#6b7079', ink: '#d4d4d4', dim: '#8a8f97', err: '#f2f2f2', keep: 1000, hist: 100, histMax: 20000,
+              font: "12px/17px 'DejaVu Sans Mono','Courier New',monospace" };
+  var con = { on: false, started: false, route: null, lines: [], hist: [], at: -1, draft: '', own: {}, tee: {} };
+  try { var conH0 = JSON.parse(localStorage.getItem('blinken-console') || 'null'); if (conH0 && conH0.length) con.hist = conH0.slice(-CON.hist); } catch (e) {}
+  function conHistSave() { try { localStorage.setItem('blinken-console', JSON.stringify(con.hist.filter(function (s) { return s.length <= CON.histMax; }).slice(-CON.hist))); } catch (e) {} }
+  var conStyle = document.createElement('style'); conStyle.id = 'bk-con-style';
+  conStyle.textContent =
+    '#bk-blue.bk-console{background:' + CON.bg + ' !important;border-top-color:' + CON.line + ' !important;border-top-style:solid !important}' +
+    '#bk-blue.bk-console #bk-blue-ta,#bk-blue.bk-console #bk-blue-lamp,#bk-blue.bk-console .bk-lunettes{display:none !important}' +   // the bluebox's glass and its lunettes wait with its words
+    'html.bk-con #bk-prev{display:none !important}' +
+    '#bk-con-out>div{white-space:pre-wrap;overflow-wrap:anywhere}' +
+    '#bk-con-out{scrollbar-width:thin;scrollbar-color:' + CON.line + ' transparent}' +
+    '#bk-con-in::placeholder{color:rgba(212,212,212,.32)}';
+  document.head.appendChild(conStyle);
+  var cpane = document.createElement('div'); cpane.id = 'bk-con';
+  cpane.style.cssText = 'display:none;padding:0 12px 4px;font:' + CON.font + ';color:' + CON.ink;
+  var cout = document.createElement('div'); cout.id = 'bk-con-out';
+  cout.style.cssText = 'overflow-y:auto;overscroll-behavior:contain;padding:0 0 4px;user-select:text;cursor:text';
+  var cin = document.createElement('textarea'); cin.id = 'bk-con-in'; cin.rows = 1; cin.spellcheck = false;
+  cin.setAttribute('autocomplete', 'off'); cin.setAttribute('autocapitalize', 'off'); cin.setAttribute('aria-label', 'Bela console');
+  cin.placeholder = 'JavaScript · Enter runs · Shift+Enter new line · Ctrl+Up again · Esc back';
+  cin.style.cssText = 'display:block;width:100%;box-sizing:border-box;resize:none;border:0;outline:0;margin:0;padding:2px 0;background:transparent;' +
+    'overflow-y:auto;color:' + CON.ink + ';caret-color:' + CON.ink + ';font:' + CON.font;
+  cpane.appendChild(cout); cpane.appendChild(cin);
+  blue.insertBefore(cpane, ta);
+  cout.addEventListener('wheel', function (e) { e.stopPropagation(); }, { passive: true });   // its own scroll, not the page's
+  function conLine(t, kind) {
+    var end = cout.scrollHeight - cout.scrollTop - cout.clientHeight < 24;   // following the end: stay with it; reading back: stay there
+    var d = document.createElement('div'); d.textContent = t;
+    d.style.color = kind === 'echo' || kind === 'note' ? CON.dim : kind === 'err' ? CON.err : CON.ink;
+    cout.appendChild(d); con.lines.push([t, kind]);
+    while (con.lines.length > CON.keep) con.lines.shift();
+    while (cout.childNodes.length > CON.keep) cout.removeChild(cout.firstChild);
+    if (end || !con.on) cout.scrollTop = cout.scrollHeight;
+  }
+  function conClear() { cout.textContent = ''; con.lines = []; }
+  // what a value looks like, on one line, plainly: strings quoted, elements by tag, id and class, the rest cut to a sensible depth
+  function conCtor(v) { try { var p = Object.getPrototypeOf(v); return p && p.constructor && p.constructor.name || ''; } catch (e) { return ''; } }
+  function conNode(n) {
+    if (n.nodeType === 1) { var c = typeof n.className === 'string' && n.className.trim() ? '.' + n.className.trim().split(/\s+/).slice(0, 3).join('.') : ''; return n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + c; }
+    if (n.nodeType === 3) return '#text ' + JSON.stringify(n.data.length > 60 ? n.data.slice(0, 60) + '…' : n.data);
+    if (n.nodeType === 9) return '#document';
+    if (n.nodeType === 8) return '<!--' + n.data.slice(0, 40) + '-->';
+    return n.nodeName;
+  }
+  function conShow(v, d, seen) {
+    d = d || 0; seen = seen || [];
+    var t = typeof v, i, k, parts, more, s;
+    if (v === null) return 'null';
+    if (t === 'undefined') return 'undefined';
+    if (t === 'string') return JSON.stringify(d && v.length > 200 ? v.slice(0, 200) + '…' : v);
+    if (t === 'number') return v === 0 && 1 / v < 0 ? '-0' : String(v);
+    if (t === 'boolean' || t === 'symbol') return String(v);
+    if (t === 'bigint') return String(v) + 'n';
+    if (t === 'function') { s = ''; try { s = Function.prototype.toString.call(v); } catch (e) {} var m = s.match(/^[^(]*\(([^)]*)\)/); return 'ƒ ' + (v.name || '') + '(' + (m ? m[1].replace(/\s+/g, ' ').trim() : '') + ')'; }
+    if (seen.indexOf(v) >= 0) return '[circular]';
+    try {
+      if (v === window) return 'Window';
+      if (typeof Node === 'function' && v instanceof Node) return conNode(v);
+      if (v instanceof Error) return (v.name || 'Error') + ': ' + v.message;
+      if (v instanceof Date) return 'Date ' + (isNaN(v) ? 'Invalid' : v.toISOString());
+      if (v instanceof RegExp) return String(v);
+      if (typeof v.then === 'function') return 'Promise';
+    } catch (e) {}
+    var list = Array.isArray(v) || (typeof NodeList === 'function' && v instanceof NodeList) || (typeof HTMLCollection === 'function' && v instanceof HTMLCollection);
+    if (d >= 3) return list ? (Array.isArray(v) ? 'Array' : conCtor(v)) + '(' + v.length + ')' : (conCtor(v) || 'Object') + ' {…}';
+    seen = seen.concat([v]); parts = [];
+    if (list) {
+      for (i = 0; i < v.length && i < 50; i++) parts.push(conShow(v[i], d + 1, seen));
+      more = v.length > 50 ? ', … ' + (v.length - 50) + ' more' : '';
+      return (Array.isArray(v) ? '' : conCtor(v) + '(' + v.length + ') ') + '[' + parts.join(', ') + more + ']';
+    }
+    if (typeof Map === 'function' && v instanceof Map) { i = 0; v.forEach(function (val, key) { if (i++ < 20) parts.push(conShow(key, d + 1, seen) + ' => ' + conShow(val, d + 1, seen)); }); return 'Map(' + v.size + ') {' + parts.join(', ') + (v.size > 20 ? ', …' : '') + '}'; }
+    if (typeof Set === 'function' && v instanceof Set) { i = 0; v.forEach(function (val) { if (i++ < 20) parts.push(conShow(val, d + 1, seen)); }); return 'Set(' + v.size + ') {' + parts.join(', ') + (v.size > 20 ? ', …' : '') + '}'; }
+    var keys = []; try { keys = Object.keys(v); } catch (e) {}
+    for (i = 0; i < keys.length && i < 30; i++) { k = keys[i]; try { parts.push((/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)) + ': ' + conShow(v[k], d + 1, seen)); } catch (e) { parts.push(k + ': (unreadable)'); } }
+    more = keys.length > 30 ? ', … ' + (keys.length - 30) + ' more' : '';
+    var name = conCtor(v);
+    return (name && name !== 'Object' ? name + ' ' : '') + '{' + parts.join(', ') + more + '}';
+  }
+  function conCut(s) { return s.length > 4000 ? s.slice(0, 4000) + ' … (' + (s.length - 4000) + ' more characters)' : s; }
+  function conErr(e) { return e instanceof Error ? (e.name || 'Error') + ': ' + e.message : 'Uncaught ' + conShow(e); }
+  function conArgs(a) {                                 // a log's words as the console would print them: %c styles dropped, %s %d %o filled
+    var out = [], i = 0;
+    if (typeof a[0] === 'string' && /%[csdifoO%]/.test(a[0])) {
+      i = 1;
+      out.push(a[0].replace(/%([csdifoO%])/g, function (m, c) {
+        if (c === '%') return '%';
+        if (i >= a.length) return m;
+        var v = a[i++];
+        return c === 'c' ? '' : c === 's' ? String(v) : c === 'd' || c === 'i' ? String(parseInt(v, 10)) : c === 'f' ? String(parseFloat(v)) : conShow(v);
+      }));
+    }
+    for (; i < a.length; i++) out.push(typeof a[i] === 'string' ? a[i] : conShow(a[i]));
+    return out.join(' ');
+  }
+  // the console's ears: what Bela and the page log, and their errors, from the paste on, while the real console still hears it all
+  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (k) {
+    var o = console[k]; if (typeof o !== 'function') return;
+    var w = function () { o.apply(console, arguments); if (!live()) return; try { conLine(conCut((k === 'error' ? 'x ' : k === 'warn' ? '! ' : '') + conArgs(arguments)), k === 'error' ? 'err' : 'log'); } catch (e) {} };
+    con.tee[k] = [o, w]; console[k] = w;
+  });
+  // THE WAY IN (2 xii 2026). His page would not take eval: its policy (script-src by nonce and hash, 'strict-dynamic', no 'unsafe-eval')
+  // lets no string become code. But 'strict-dynamic' is the page's own word that a script already running may add scripts of its own.
+  // So what he types is handed to the page as a small script of its own (a blob), and runs as any script does, in the global scope,
+  // its var and function staying. Its value is caught by reading it as an expression where it is one: the whole, or else its last
+  // line; else it runs as it stands. A form that does not parse runs nothing, and the next is tried. Where a page lets no script be
+  // added but allows eval, eval is the way; where neither, the console says so plainly. Only a real key press runs anything.
+  var conRuns = {}, conBlobs = {}, conSeq = 0;
+  var conHook = window.__belaCon = {
+    go: function (id) { var r = conRuns[id]; if (r) r.went = true; },
+    ret: function (id, v) { var r = conRuns[id]; if (r) { r.has = true; r.val = v; } }
+  };
+  listen(window, 'error', function (e) {
+    var id = e.filename && conBlobs[e.filename];
+    if (id && conRuns[id]) { conRuns[id].err = e.error != null ? e.error : new Error(e.message); if (!conRuns[id].went) e.preventDefault(); return; }   // a run's own: told with its result; a form that did not parse is not shouted in DevTools
+    conLine('x ' + (e.message || 'error') + (e.filename ? '  (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : ''), 'err');
+  });
+  listen(window, 'unhandledrejection', function (e) { conLine('x unhandled rejection: ' + conErr(e.reason), 'err'); });
+  function conScript(make, done) {                      // one script of his own; done(ran, run): ran is false if the page refused it
+    var id = GEN * 1000000 + (++conSeq), run = conRuns[id] = { went: false, has: false }, url, s;
+    try { url = URL.createObjectURL(new Blob([make(id)], { type: 'text/javascript' })); } catch (e) { delete conRuns[id]; done(false, run); return; }
+    conBlobs[url] = id;
+    s = document.createElement('script'); s.src = url;
+    function end(ran) { s.onload = s.onerror = null; if (s.parentNode) s.remove(); try { URL.revokeObjectURL(url); } catch (e) {} delete conBlobs[url]; delete conRuns[id]; done(ran, run); }
+    s.onload = function () { end(true); };
+    s.onerror = function () { end(false); };
+    try { (document.head || document.documentElement).appendChild(s); } catch (e) { end(false); }
+  }
+  function conProbe(cb) {                               // which way in this page allows: asked once, when he first runs or opens the console
+    if (con.route) { cb(); return; }
+    conScript(function (id) { return '__belaCon.go(' + id + ');'; }, function (ran, run) {
+      if (!live()) return;
+      if (ran && run.went) { con.route = 'script'; cb(); return; }
+      try { con.route = (0, eval)('1 + 1') === 2 ? 'eval' : 'none'; } catch (e) { con.route = 'none'; }
+      cb();
+    });
+  }
+  function conTries(src) {                              // the forms to try, best first
+    var body = src.replace(/\s+$/, ''), nl = body.lastIndexOf('\n'), t = [];
+    if (nl < 0) nl = body.replace(/;\s*$/, '').lastIndexOf(';');   // one line: its last statement, after the last semicolon
+    var head = nl >= 0 ? body.slice(0, nl + 1) : '', tail = nl >= 0 ? body.slice(nl + 1) : body;
+    var decl = /^\s*(async\s+function|function|class)\b/;   // a declaration stays one: read as an expression it would declare nothing
+    function G(id) { return '__belaCon.go(' + id + ');'; }
+    function R(id, x) { return '__belaCon.ret(' + id + ', (\n' + x.replace(/;\s*$/, '') + '\n));'; }   // a closing semicolon is the statement's, not the value's
+    if (!decl.test(body)) t.push(function (id) { return G(id) + R(id, body); });
+    if (nl >= 0 && /[;}]\s*$/.test(head) && tail.trim() && !decl.test(tail) && !/^\s*[.+\-*\/%,?:=&|^(\[`<>!~]/.test(tail))   // the last line, when it is plainly a statement of its own
+      t.push(function (id) { return G(id) + '\n' + head + ';' + R(id, tail); });
+    t.push(function (id) { return G(id) + '\n' + src + '\n;__belaCon.ret(' + id + ', undefined);'; });
+    if (/\bawait\b/.test(src)) {                        // await at the top: in an async run (its var stays inside it)
+      t.push(function (id) { return G(id) + '__belaCon.ret(' + id + ', (async function () { return (\n' + body + '\n); })());'; });
+      t.push(function (id) { return G(id) + '__belaCon.ret(' + id + ', (async function () {\n' + src + '\n})());'; });
+    }
+    return t;
+  }
+  function conHelpers() {                               // $_ $ $$, as DevTools has them, where the page has none of its own
+    if (typeof window.$ === 'undefined') { window.$ = function (sel, root) { return (root || document).querySelector(sel); }; con.own.$ = window.$; }
+    if (typeof window.$$ === 'undefined') { window.$$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }; con.own.$$ = window.$$; }
+    if (!('$_' in window)) { window.$_ = undefined; con.own.$_ = true; }
+  }
+  function conLast(v) { if (con.own.$_) window.$_ = v; }
+  function conEval(src) {                               // the second way: the page's own global scope; an object written bare is an object; await at the top, in an async run
+    var s = src.trim();
+    if (s.charAt(0) === '{' && s.charAt(s.length - 1) === '}') { try { return (0, eval)('(' + src + '\n)'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; } }
+    try { return (0, eval)(src); }
+    catch (e) {
+      if (!(e instanceof SyntaxError) || !/\bawait\b/.test(src)) throw e;
+      try { return (0, eval)('(async function () { return (\n' + src + '\n); })()'); } catch (e2) { if (!(e2 instanceof SyntaxError)) throw e2; }
+      return (0, eval)('(async function () {\n' + src + '\n})()');
+    }
+  }
+  function conResult(r) {
+    conLast(r);
+    if (r && (typeof r === 'object' || typeof r === 'function') && typeof r.then === 'function') {
+      conLine('< Promise', 'res');
+      r.then(function (v) { if (!live()) return; conLast(v); conLine(conCut('< resolved: ' + conShow(v)), 'res'); },
+             function (e) { if (!live()) return; conLine(conCut('x rejected: ' + conErr(e)), 'err'); });
+      return;
+    }
+    conLine(conCut('< ' + conShow(r)), 'res');
+  }
+  function conGo(src, renew) {
+    if (con.route === 'eval') {
+      setTimeout(function () {                          // after the key's own event is done: a renewal takes this console down with the old Bela
+        var r, bad = false, er;
+        try { r = conEval(src); } catch (e) { bad = true; er = e; }
+        if (!live()) { if (bad) try { console.error('[bela console] the renewal stopped: ' + conErr(er)); } catch (x) {} return; }   // renewed: the new console goes on
+        if (renew) delete window.__belaConsoleCarry;    // it did not take
+        if (bad) conLine(conCut('x ' + conErr(er)), 'err'); else conResult(r);
+      }, 0);
+      return;
+    }
+    var tries = renew ? [function (id) { return '__belaCon.go(' + id + ');\n' + src + '\n;'; }] : conTries(src), k = 0, last = null;
+    (function next() {
+      if (k >= tries.length) { if (renew) delete window.__belaConsoleCarry; conLine(conCut('x ' + conErr(last || new SyntaxError('it does not read as JavaScript'))), 'err'); return; }
+      conScript(tries[k++], function (ran, run) {
+        if (!live()) return;                            // renewed: the new console goes on
+        if (!ran) { if (renew) delete window.__belaConsoleCarry; conLine('x the page refused the script', 'err'); return; }
+        if (!run.went) { last = run.err; next(); return; }   // not in this form: nothing ran; the next
+        if (renew) delete window.__belaConsoleCarry;    // it ran, and he is still here: it did not take
+        if (run.has) conResult(run.val); else if (run.err !== undefined) conLine(conCut('x ' + conErr(run.err)), 'err'); else conLine('< undefined', 'res');
+      });
+    })();
+  }
+  function conRun(src) {
+    if (!src.replace(/\s+/g, '')) return;
+    var lines = src.split('\n'), first = lines[0], big = lines.length > 12 || src.length > 2000, i;
+    conLine('> ' + (first.length > 300 ? first.slice(0, 300) + '…' : first) + (big ? '   (' + lines.length + ' lines, ' + src.length + ' characters)' : ''), 'echo');
+    if (!big) for (i = 1; i < lines.length; i++) conLine('  ' + lines[i], 'echo');
+    if (con.hist[con.hist.length - 1] !== src) { con.hist.push(src); while (con.hist.length > CON.hist) con.hist.shift(); }
+    con.at = -1; conHistSave();
+    var renew = src.length > 100000 && src.indexOf("box.id = 'blinken-clock'") >= 0;   // a Bela: he renews himself
+    conProbe(function () {
+      if (!live()) return;
+      if (con.route === 'none') { conLine('x this page will not run new code: its security policy refuses it. Here, only DevTools can.', 'err'); return; }
+      if (renew) { conLine('[bela console] Bela, renewing himself …', 'note'); window.__belaConsoleCarry = { lines: con.lines.slice(-300), route: con.route }; }
+      conGo(src, renew);
+    });
+  }
+  function conFit() {
+    if (!cin.getClientRects().length) return;
+    cin.style.height = 'auto';
+    cin.style.height = Math.min(cin.scrollHeight, Math.round(window.innerHeight * 0.3)) + 'px';
+  }
+  function conHist(dir) {                               // Up on the first line, Down on the last: through what was run
+    var n = con.hist.length; if (!n) return false;
+    if (con.at < 0) { if (dir > 0) return false; con.draft = cin.value; con.at = n; }
+    var at = con.at + dir;
+    if (at < 0) return true;                            // the oldest: stay
+    if (at >= n) { con.at = -1; cin.value = con.draft; } else { con.at = at; cin.value = con.hist[at]; }
+    var nl = cin.value.indexOf('\n'), p = dir < 0 && nl >= 0 ? nl : cin.value.length;
+    cin.selectionStart = cin.selectionEnd = p; conFit();
+    return true;
+  }
+  cin.addEventListener('keydown', function (e) {
+    e.stopPropagation();                                // the page's own shortcuts don't steal his keys
+    if (e.isComposing || !e.isTrusted) return;          // only his own hands: a key made by a script runs nothing
+    var k = e.key;
+    if (k === 'Enter' && !e.shiftKey) { e.preventDefault(); var s = cin.value; cin.value = ''; con.draft = ''; con.at = -1; conFit(); conRun(s); return; }
+    if (k === 'ArrowUp' && e.ctrlKey) { e.preventDefault(); if (con.hist.length) conRun(con.hist[con.hist.length - 1]); return; }
+    if (k === 'ArrowUp' && !e.altKey && !e.metaKey && !e.shiftKey && cin.value.slice(0, cin.selectionStart).indexOf('\n') < 0) { if (conHist(-1)) e.preventDefault(); return; }
+    if (k === 'ArrowDown' && !e.altKey && !e.metaKey && !e.shiftKey && !e.ctrlKey && cin.value.slice(cin.selectionEnd).indexOf('\n') < 0) { if (conHist(1)) e.preventDefault(); return; }
+    if ((k === 'l' || k === 'L') && e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); conClear(); return; }
+    if (k === 'Escape') { e.preventDefault(); conMode(false); }
+  });
+  ['keyup', 'keypress'].forEach(function (k) { cin.addEventListener(k, function (e) { e.stopPropagation(); }); });
+  cin.addEventListener('input', function () { conFit(); });
+  var conBtn = document.createElement('span'); conBtn.id = 'bk-con-btn';
+  conBtn.title = 'console: the bluebox turns Console Gray and runs JavaScript here, without DevTools · Esc, or this again: back to the bluebox';
+  conBtn.style.cssText = VBTN + ';padding:0 5px;margin-left:3px';
+  conBtn.textContent = '>_';
+  voiceRow.appendChild(conBtn);                         // the bar's rows give it a fourth row of its own, under Tincture
+  conBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  conBtn.addEventListener('click', function (e) { e.stopPropagation(); conMode(!con.on); });
+  function conMode(on) {
+    on = !!on;
+    if (on === con.on) { if (on) cin.focus(); return; }
+    con.on = on;
+    if (on) {
+      if (screwState.show) showScrew(false);            // the pole down first: its words go back to the bluebox, which keeps them
+      if (!blueState.show) { blueState.show = true; saveBlue(); }
+      blue.classList.add('bk-console'); document.documentElement.classList.add('bk-con');
+      cpane.style.display = 'block';
+      cout.style.maxHeight = Math.max(120, Math.round(window.innerHeight * 0.4)) + 'px';
+      if (!con.started) { con.started = true; conHelpers(); conProbe(function () { if (!live()) return; conLine('[bela console] ' + (con.route === 'none' ? 'This page will not run new code: its security policy refuses it. What Bela and the page report is still shown here.' : 'Ready.'), 'note'); }); }
+      placeBlue(); conFit(); cout.scrollTop = cout.scrollHeight; cin.focus();
+      eatLabel.textContent = 'console';
+    } else {
+      blue.classList.remove('bk-console'); document.documentElement.classList.remove('bk-con');
+      cpane.style.display = 'none';
+      placeBlue(); fit(); try { blueTint(); } catch (e) {}
+      if (blueState.show) ta.focus();
+      eatLabel.textContent = 'bluebox';
+    }
+    lit(conBtn, on);
+  }
+  (function () {                                        // renewed from his own console: the scrollback handed on, the console opened where it was
+    var carry = window.__belaConsoleCarry; if (!carry) return;
+    delete window.__belaConsoleCarry;
+    (carry.lines || []).forEach(function (l) { conLine(l[0], l[1]); });
+    con.route = carry.route || null;
+    setTimeout(function () { if (!live()) return; con.started = true; conHelpers(); conLine('[bela console] Bela renewed. Ready.', 'note'); conMode(true); }, 0);
+  })();
+  listeners.push([{ removeEventListener: function () {  // taken down with him: the real console's words given back, the helpers he made removed
+    ['log', 'info', 'warn', 'error', 'debug'].forEach(function (k) { var t = con.tee[k]; if (t && console[k] === t[1]) console[k] = t[0]; });
+    if (con.own.$ && window.$ === con.own.$) delete window.$;
+    if (con.own.$$ && window.$$ === con.own.$$) delete window.$$;
+    if (con.own.$_) delete window.$_;
+    if (window.__belaCon === conHook) delete window.__belaCon;
+    document.documentElement.classList.remove('bk-con');
+    if (conStyle.parentNode) conStyle.remove();
+  } }, 'console', null, null]);
   document.getElementById('bk-bt').onclick = function () {
     if (screwState.show) { showScrew(false); return; }  // a swap: the words come with you
-    blueState.show = !blueState.show; if (!blueState.show) { shade = 0; fit(); } saveBlue(); placeBlue(); if (blueState.show) ta.focus();   // rolled up: the shade is relieved
+    blueState.show = !blueState.show; if (!blueState.show) { shade = 0; fit(); } saveBlue(); placeBlue(); if (blueState.show) (blue.classList.contains('bk-console') ? document.getElementById('bk-con-in') || ta : ta).focus();   // rolled up: the shade is relieved; rolled down in Console Gray, the console's line has the keys
   };
   document.getElementById('bk-sb').onclick = function () { showScrew(!screwState.show); };
   if (screwState.show) showScrew(true);
@@ -5350,7 +5657,7 @@
   function take() {
     var s = offered() || last; if (!s) return;
     var tgt = shown('bk-screw') ? document.getElementById('bk-sc-ta')
-            : shown('bk-blue')  ? document.getElementById('bk-blue-ta') : null;
+            : shown('bk-blue') && !shown('bk-blue').classList.contains('bk-console') ? document.getElementById('bk-blue-ta') : null;   // never into the console (2 xii): in Console Gray a suggestion goes to the composer
     if (tgt) {                                         // Bela's own boxes: at the caret; their input handlers do the rest
       tgt.focus({ preventScroll: true });
       tgt.setRangeText(s, tgt.selectionStart, tgt.selectionEnd, 'end');
@@ -5626,10 +5933,22 @@
     [$('bk-roll'), $('bk-own')].forEach(function (b) {
       if (!b) return; b.style.position = 'static'; b.style.right = ''; b.style.bottom = ''; b.style.marginLeft = '6px'; row.appendChild(b);
     });
+    // 3b THE FOURTH ROW (user1, 2 xii 2026: "under the Tincture button, and its row, a fourth row of buttons is now needed for this one,
+    // Console: [>_]"). Bela grows by one row: the status line steps down by it, and the third row, the flap and pupate keep their places.
+    var conB = $('bk-con-btn'), row4 = null;
+    if (conB) {
+      row4 = document.createElement('span'); row4.id = 'bk-row4';
+      row4.style.cssText = 'position:absolute;display:flex;align-items:center';
+      box.appendChild(row4); conB.style.marginLeft = '0'; row4.appendChild(conB);
+    }
     function place() {                                  // the third row at the spacing of the first two (user1: "scooch upward")
       var hd = $('bk-head'), top = voice.offsetTop + (voice.offsetTop - (hd ? hd.offsetTop : 0)) + 4, h = btn.offsetHeight || 19;   // and 4 px more, clear of the voice row's taller buttons (user1, 23 xi)
-      var B = 34; row.style.bottom = B + 'px'; if (!pupa.on) { btn.style.bottom = B + 'px'; pup.style.bottom = B + 'px'; }   // 38 px was user1's measure (24 xi); with 4 px less padding at his base it is 34, so the row stays where he put it: the flap and pupate stand in it, and room is left below it
+      var R4 = row4 ? (row.offsetHeight || 19) + 4 : 0; bar.style.marginTop = R4 + 'px';   // the fourth row's room, at the spacing of the rows above
+      var B = 34 + R4; row.style.bottom = B + 'px'; if (!pupa.on) { btn.style.bottom = B + 'px'; pup.style.bottom = B + 'px'; }   // 38 px was user1's measure (24 xi); with 4 px less padding at his base it is 34, so the row stays where he put it: the flap and pupate stand in it, and room is left below it
+      if (row4) { row4.style.bottom = '34px'; under(); }
     }
+    function under() { if (row4) row4.style.left = (row.offsetLeft + (tn && tn.parentNode === row ? tn.offsetLeft : 0)) + 'px'; }   // under Tincture, wherever the third row's width puts it
+    var row3RO = typeof ResizeObserver === 'function' && row4 ? new ResizeObserver(under) : null; if (row3RO) row3RO.observe(row);
     place(); fitEat(); window.addEventListener('resize', fitEat);
 
     // 4 [ Bb ], THE BARTOK-BELA BUTTON, AND BELA'S INK (user1, 23 xi 2026). "Faceplate color comes first. That determines time of
@@ -5853,7 +6172,7 @@
     Array.prototype.forEach.call(($('bk-gauges') || box).querySelectorAll('#bk-gauges canvas'), function (c) { keyable(c, 'gauge: ' + c.title + ' (press to let it notice, or keep it quiet)'); });
     keyable(view, 'the status line: press to see the rest of a long message');
     if (name) keyable(name, 'Vespers on GitHub', 'link');
-    rowsStop = function () { if (keysStyle) keysStyle.remove(); eatObs.disconnect(); inkObs.disconnect(); window.removeEventListener('resize', fitEat); window.removeEventListener('resize', rosePlace); bbStyle.remove(); roseStyle.remove(); if (card) card.remove(); if (roseCard) roseCard.remove(); };
+    rowsStop = function () { if (keysStyle) keysStyle.remove(); if (row3RO) row3RO.disconnect(); eatObs.disconnect(); inkObs.disconnect(); window.removeEventListener('resize', fitEat); window.removeEventListener('resize', rosePlace); bbStyle.remove(); roseStyle.remove(); if (card) card.remove(); if (roseCard) roseCard.remove(); };
   })();
 
   function stop() { btn.remove(); if (head) { head.removeEventListener('pointerup', dragged); head.removeEventListener('pointerdown', pressed); } window.removeEventListener('resize', onWindow, true); window.removeEventListener('bk-zoom', onZoom); delete window.__flapStop; if (rowsStop) rowsStop(); }

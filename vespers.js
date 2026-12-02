@@ -5934,7 +5934,8 @@
       if (!b) return; b.style.position = 'static'; b.style.right = ''; b.style.bottom = ''; b.style.marginLeft = '6px'; row.appendChild(b);
     });
     // 3b THE FOURTH ROW (user1, 2 xii 2026: "under the Tincture button, and its row, a fourth row of buttons is now needed for this one,
-    // Console: [>_]"). Bela grows by one row: the status line steps down by it, and the third row, the flap and pupate keep their places.
+    // Console: [>_]"). It stands in the room left below the third row (user1, the same day: "There was room to add that row without
+    // tallifying him"): at the status line's level, under Tincture, and the status words end before it. Bela keeps his own height.
     var conB = $('bk-con-btn'), row4 = null;
     if (conB) {
       row4 = document.createElement('span'); row4.id = 'bk-row4';
@@ -5943,11 +5944,16 @@
     }
     function place() {                                  // the third row at the spacing of the first two (user1: "scooch upward")
       var hd = $('bk-head'), top = voice.offsetTop + (voice.offsetTop - (hd ? hd.offsetTop : 0)) + 4, h = btn.offsetHeight || 19;   // and 4 px more, clear of the voice row's taller buttons (user1, 23 xi)
-      var R4 = row4 ? (row.offsetHeight || 19) + 4 : 0; bar.style.marginTop = R4 + 'px';   // the fourth row's room, at the spacing of the rows above
-      var B = 34 + R4; row.style.bottom = B + 'px'; if (!pupa.on) { btn.style.bottom = B + 'px'; pup.style.bottom = B + 'px'; }   // 38 px was user1's measure (24 xi); with 4 px less padding at his base it is 34, so the row stays where he put it: the flap and pupate stand in it, and room is left below it
-      if (row4) { row4.style.bottom = '34px'; under(); }
+      var B = 34; row.style.bottom = B + 'px'; if (!pupa.on) { btn.style.bottom = B + 'px'; pup.style.bottom = B + 'px'; }   // 38 px was user1's measure (24 xi); with 4 px less padding at his base it is 34, so the row stays where he put it: the flap and pupate stand in it, and room is left below it
+      if (row4) { row4.style.bottom = '2px'; under(); }  // the fourth row, in that room: level with the status line
     }
-    function under() { if (row4) row4.style.left = (row.offsetLeft + (tn && tn.parentNode === row ? tn.offsetLeft : 0)) + 'px'; }   // under Tincture, wherever the third row's width puts it
+    function under() {                                  // under Tincture, wherever the third row's width puts it; the status words stop 8 px short of it
+      if (!row4) return;
+      var x = row.offsetLeft + (tn && tn.parentNode === row ? tn.offsetLeft : 0);
+      row4.style.left = x + 'px';
+      bar.style.paddingRight = Math.max(0, Math.round(box.clientWidth - (parseFloat(getComputedStyle(box).paddingRight) || 0) - x + 8)) + 'px';
+      fitEat();
+    }
     var row3RO = typeof ResizeObserver === 'function' && row4 ? new ResizeObserver(under) : null; if (row3RO) row3RO.observe(row);
     place(); fitEat(); window.addEventListener('resize', fitEat);
 

@@ -5281,6 +5281,9 @@
   //   A Bela pasted here renews him ("a portal that opens and closes itself cleanly ... upon replacing itself gracefully"): the
   //   scrollback is handed to the new one, the old one goes, and the new one opens his console where it was.
   //   Nothing typed here can be sent: the console's line is its own, and the bluebox's words wait behind it.
+  //   CLARISCRIPT (user1, 2 xii: "build it"): where a page lets neither a script be added nor eval, ClariScript reads what he types
+  //   (bela\clariscript.js, folded at the foot): it walks the text and turns nothing into code. Alt+Enter has it read a line on any
+  //   page, to compare. The line's own words name the way in that works: JavaScript, ClariScript, or Reading only.
   var CON = { bg: '#2a2c30', line: '#6b7079', ink: '#d4d4d4', dim: '#8a8f97', err: '#f2f2f2', keep: 1000, hist: 100, histMax: 20000,
               font: "12px/17px 'DejaVu Sans Mono','Courier New',monospace" };
   var con = { on: false, started: false, route: null, lines: [], hist: [], at: -1, draft: '', own: {}, tee: {} };
@@ -5301,7 +5304,11 @@
   cout.style.cssText = 'overflow-y:auto;overscroll-behavior:contain;padding:0 0 4px;user-select:text;cursor:text';
   var cin = document.createElement('textarea'); cin.id = 'bk-con-in'; cin.rows = 1; cin.spellcheck = false;
   cin.setAttribute('autocomplete', 'off'); cin.setAttribute('autocapitalize', 'off'); cin.setAttribute('aria-label', 'Bela console');
-  cin.placeholder = 'JavaScript · Enter runs · Shift+Enter new line · Ctrl+Up again · Esc back';
+  var CON_KEYS = ' · Enter runs · Shift+Enter new line · Ctrl+Up again · Esc back';
+  function conWay() {                                  // the line names the way in that works on this page (user1, 2 xii: JavaScript, ClariScript, or reading only)
+    cin.placeholder = con.route === 'none' ? 'Reading only · this page runs nothing new here · Esc back' : (con.route === 'clari' ? 'ClariScript' : 'JavaScript') + CON_KEYS;
+  }
+  conWay();
   cin.style.cssText = 'display:block;width:100%;box-sizing:border-box;resize:none;border:0;outline:0;margin:0;padding:2px 0;background:transparent;' +
     'overflow-y:auto;color:' + CON.ink + ';caret-color:' + CON.ink + ';font:' + CON.font;
   cpane.appendChild(cout); cpane.appendChild(cin);
@@ -5362,7 +5369,7 @@
     return (name && name !== 'Object' ? name + ' ' : '') + '{' + parts.join(', ') + more + '}';
   }
   function conCut(s) { return s.length > 4000 ? s.slice(0, 4000) + ' … (' + (s.length - 4000) + ' more characters)' : s; }
-  function conErr(e) { return e instanceof Error ? (e.name || 'Error') + ': ' + e.message : 'Uncaught ' + conShow(e); }
+  function conErr(e) { return e instanceof Error ? (e.name || 'Error') + ': ' + e.message + (e.clariLine > 1 ? ' (line ' + e.clariLine + ')' : '') : 'Uncaught ' + conShow(e); }
   function conArgs(a) {                                 // a log's words as the console would print them: %c styles dropped, %s %d %o filled
     var out = [], i = 0;
     if (typeof a[0] === 'string' && /%[csdifoO%]/.test(a[0])) {
@@ -5414,9 +5421,10 @@
     if (con.route) { cb(); return; }
     conScript(function (id) { return '__belaCon.go(' + id + ');'; }, function (ran, run) {
       if (!live()) return;
-      if (ran && run.went) { con.route = 'script'; cb(); return; }
+      if (ran && run.went) { con.route = 'script'; conWay(); cb(); return; }
       try { con.route = (0, eval)('1 + 1') === 2 ? 'eval' : 'none'; } catch (e) { con.route = 'none'; }
-      cb();
+      if (con.route === 'none' && window.ClariScript) con.route = 'clari';   // neither way in: ClariScript reads, and turns nothing into code
+      conWay(); cb();
     });
   }
   function conTries(src) {                              // the forms to try, best first
@@ -5485,17 +5493,29 @@
       });
     })();
   }
-  function conRun(src) {
+  function conClari(src) {                             // ClariScript reads it: nothing becomes code; let and const stay in the console's own scope
+    setTimeout(function () {
+      var r, bad = false, er;
+      try { r = window.ClariScript.run(src, con.clari || (con.clari = window.ClariScript.scope())); } catch (e) { bad = true; er = e; }
+      if (!live()) return;
+      if (bad) conLine(conCut('x ' + conErr(er)), 'err'); else conResult(r);
+    }, 0);
+  }
+  function conRun(src, clari) {                        // clari: Alt+Enter, ClariScript reads it whatever the page allows
     if (!src.replace(/\s+/g, '')) return;
     var lines = src.split('\n'), first = lines[0], big = lines.length > 12 || src.length > 2000, i;
-    conLine('> ' + (first.length > 300 ? first.slice(0, 300) + '…' : first) + (big ? '   (' + lines.length + ' lines, ' + src.length + ' characters)' : ''), 'echo');
+    conLine((clari ? 'cs> ' : '> ') + (first.length > 300 ? first.slice(0, 300) + '…' : first) + (big ? '   (' + lines.length + ' lines, ' + src.length + ' characters)' : ''), 'echo');
     if (!big) for (i = 1; i < lines.length; i++) conLine('  ' + lines[i], 'echo');
     if (con.hist[con.hist.length - 1] !== src) { con.hist.push(src); while (con.hist.length > CON.hist) con.hist.shift(); }
     con.at = -1; conHistSave();
     var renew = src.length > 100000 && src.indexOf("box.id = 'blinken-clock'") >= 0;   // a Bela: he renews himself
     conProbe(function () {
       if (!live()) return;
-      if (con.route === 'none') { conLine('x this page will not run new code: its security policy refuses it. Here, only DevTools can.', 'err'); return; }
+      var way = clari ? 'clari' : con.route;
+      if (way === 'clari' && !window.ClariScript) { conLine('x ClariScript is not folded into this Bela', 'err'); return; }
+      if (way === 'none') { conLine('x this page will not run new code: its security policy refuses it. Here, only DevTools can.', 'err'); return; }
+      if (renew && way === 'clari') { conLine('x a whole Bela is more than ClariScript reads; his renewal needs a page that runs scripts, or DevTools', 'err'); return; }
+      if (way === 'clari') { conClari(src); return; }
       if (renew) { conLine('[bela console] Bela, renewing himself …', 'note'); window.__belaConsoleCarry = { lines: con.lines.slice(-300), route: con.route }; }
       conGo(src, renew);
     });
@@ -5519,7 +5539,7 @@
     e.stopPropagation();                                // the page's own shortcuts don't steal his keys
     if (e.isComposing || !e.isTrusted) return;          // only his own hands: a key made by a script runs nothing
     var k = e.key;
-    if (k === 'Enter' && !e.shiftKey) { e.preventDefault(); var s = cin.value; cin.value = ''; con.draft = ''; con.at = -1; conFit(); conRun(s); return; }
+    if (k === 'Enter' && !e.shiftKey) { e.preventDefault(); var s = cin.value; cin.value = ''; con.draft = ''; con.at = -1; conFit(); conRun(s, e.altKey); return; }   // Alt+Enter: read in ClariScript
     if (k === 'ArrowUp' && e.ctrlKey) { e.preventDefault(); if (con.hist.length) conRun(con.hist[con.hist.length - 1]); return; }
     if (k === 'ArrowUp' && !e.altKey && !e.metaKey && !e.shiftKey && cin.value.slice(0, cin.selectionStart).indexOf('\n') < 0) { if (conHist(-1)) e.preventDefault(); return; }
     if (k === 'ArrowDown' && !e.altKey && !e.metaKey && !e.shiftKey && !e.ctrlKey && cin.value.slice(cin.selectionEnd).indexOf('\n') < 0) { if (conHist(1)) e.preventDefault(); return; }
@@ -5529,12 +5549,17 @@
   ['keyup', 'keypress'].forEach(function (k) { cin.addEventListener(k, function (e) { e.stopPropagation(); }); });
   cin.addEventListener('input', function () { conFit(); });
   var conBtn = document.createElement('span'); conBtn.id = 'bk-con-btn';
-  conBtn.title = 'console: the bluebox turns Console Gray and runs JavaScript here, without DevTools · Esc, or this again: back to the bluebox';
+  conBtn.title = 'console: the bluebox turns Console Gray and runs JavaScript here, without DevTools · Alt+Enter: ClariScript reads it instead · Esc, or this again: back to the bluebox';
   conBtn.style.cssText = VBTN + ';padding:0 5px;margin-left:3px';
   conBtn.textContent = '>_';
   voiceRow.appendChild(conBtn);                         // the bar's rows give it a fourth row of its own, under Tincture
   conBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   conBtn.addEventListener('click', function (e) { e.stopPropagation(); conMode(!con.on); });
+  function conReady() {
+    if (con.route === 'none') return 'This page will not run new code: its security policy refuses it. What Bela and the page report is still shown here.';
+    if (con.route === 'clari') return 'Ready. This page runs no new JavaScript, so ClariScript reads here (' + window.ClariScript.version + '); what it does not read yet, it names.';
+    return 'Ready.' + (window.ClariScript ? ' Alt+Enter reads a line in ClariScript instead.' : '');
+  }
   function conMode(on) {
     on = !!on;
     if (on === con.on) { if (on) cin.focus(); return; }
@@ -5545,7 +5570,7 @@
       blue.classList.add('bk-console'); document.documentElement.classList.add('bk-con');
       cpane.style.display = 'block';
       cout.style.maxHeight = Math.max(120, Math.round(window.innerHeight * 0.4)) + 'px';
-      if (!con.started) { con.started = true; conHelpers(); conProbe(function () { if (!live()) return; conLine('[bela console] ' + (con.route === 'none' ? 'This page will not run new code: its security policy refuses it. What Bela and the page report is still shown here.' : 'Ready.'), 'note'); }); }
+      if (!con.started) { con.started = true; conHelpers(); conProbe(function () { if (!live()) return; conLine('[bela console] ' + conReady(), 'note'); }); }
       placeBlue(); conFit(); cout.scrollTop = cout.scrollHeight; cin.focus();
       eatLabel.textContent = 'console';
     } else {
@@ -5561,7 +5586,7 @@
     var carry = window.__belaConsoleCarry; if (!carry) return;
     delete window.__belaConsoleCarry;
     (carry.lines || []).forEach(function (l) { conLine(l[0], l[1]); });
-    con.route = carry.route || null;
+    con.route = carry.route || null; conWay();
     setTimeout(function () { if (!live()) return; con.started = true; conHelpers(); conLine('[bela console] Bela renewed. Ready.', 'note'); conMode(true); }, 0);
   })();
   listeners.push([{ removeEventListener: function () {  // taken down with him: the real console's words given back, the helpers he made removed
@@ -5945,7 +5970,7 @@
     function place() {                                  // the third row at the spacing of the first two (user1: "scooch upward")
       var hd = $('bk-head'), top = voice.offsetTop + (voice.offsetTop - (hd ? hd.offsetTop : 0)) + 4, h = btn.offsetHeight || 19;   // and 4 px more, clear of the voice row's taller buttons (user1, 23 xi)
       var B = 34; row.style.bottom = B + 'px'; if (!pupa.on) { btn.style.bottom = B + 'px'; pup.style.bottom = B + 'px'; }   // 38 px was user1's measure (24 xi); with 4 px less padding at his base it is 34, so the row stays where he put it: the flap and pupate stand in it, and room is left below it
-      if (row4) { row4.style.bottom = '2px'; under(); }  // the fourth row, in that room: level with the status line
+      if (row4) { row4.style.bottom = '12px'; under(); } // the fourth row, in that room, meeting the rows above (user1, 2 xii: "bottom: 12px")
     }
     function under() {                                  // under Tincture, wherever the third row's width puts it; the status words stop 8 px short of it
       if (!row4) return;
@@ -8134,6 +8159,905 @@ low⠀⠀⠀⠀⠀<|.⠀AA⠀⠀>|.⠀AE⠀⠀x|.⠀AA⠀⠀⠀⠀<+.⠀AO⠀⠀
   root.VIDOUTE_CELLS = { b64: "d09GMgABAAAAAEjsABEAAAAAjwQAAEiNAAJeuAAAAAAAAAAAAAAAAAAAAAAAAAAAGi4bIBxCBlYAh3QIhDAJgSwRDAqBy0SBnRMBNgIkA4MQC4MQAAQgBasEByAMjhsbHXUnGLcnFNw2IIp3esP+xFEEGwcQMn5xFMHGIWRgPpX9//8JSccYblgDBM3/HTLlzoFABjnLCCdPxxRVdiepRatr49kU1oTu0scth1qpiVpoHHJyzE3RmcgPB3nvRlImzSik4SsCzUU6SOpDEaYQ9BU8/CiFzB0TonC5kNAnfggUffcF77XvUwiZGnPzEb2HZhhLI5vcWIFXxm+sUFws/hv6aFDXr82HND5lSpNUNOWIvLT2uJu6QV3VN/KhhPCTrHKXtTA1GMNHaOyTXOLh9/s258p7WONHLGklFJNEWmmoVQ/NSiCrNzZERBMhado/BNvsiDJQkVAMEMQuUEHBQEVsxCjAJBTsmFUL1+rCuc3Fby5/e+fWv6qf8b/9Ov7nfsqp3xvJoXmSsxAoLAIM2HHIdsufKNVFbm/W/ps5gAYOQQFAIy3y/9ZW/UzvKbli0oLa2wbadMTzk2kYMa8L7DrMUdWKYkyIf7y9/UbxGCcQYHhNOCj05b9/xNFcOZvwTrAR6l1BKYLsJQf0/7krQjZTOiqlVaI17iuBAwUFRv7/bTNVtnxvoZ8Y9jmHPBV808/1meRh8jDhzQJAPvPusYICj6/tnCwJ06mvrgMSGkjePyGvnlJ43na7ksq1q6IiJAKSedt/m+1sAkOTZP8XFAhjsvz4cPiDcIVtHhVDuVgEQzGUYChFxMAmY/TPISBgtgSJRCHcG4z0bPSAd8H/HAD6JtpcydFiEIRt+R5m1XQ56Hc01R04pAKHzURI6s67XeF5h1QpQuH/v6lm+wcULZBOwEbQ1W4GHSF5Tx9imYpGTXnnz4B8gyFWfwhyz8dAYQBy10PS4QOkfT5IJwWnHKsBNw0kHXsWdIC0IYTKsY2Vj2tXLnr3LuXWVeuiCblzlUoXXeu6tR+/rKb/heSapOMlI8GBVDWvq3lT+6buE1LTRBmixO3f7k09F905lM1GIJwDoyXLWIKZRL5V6JAiWkFEQPd9d+Z87UsB77VX6u6+FkwwQohBDEIYkyu/d4y5OrTxc9oiJUJkLBMN/TFKACsMnQsEOB0QWIYiS+Se9STJyvzBGzsvY8ocZOfuyHiAFk8BTIntvWMDsCGjrA6VZGUDlyOVJUU+d6JEWvios1lKalqj2FFYXPfZAHIbAuhb+loga8559QNZwd3CZXlnj94d0LSADfoU+P8zwDqAA8d5EsC2ZQrrFkfWjfL8A2P7Ahr12AkYSBZe/9rnbw2QNLbY7nBci6SUi4Wugd6H7YRdgBOpFuP/Orlb7LTYZXHc4iUNQUPTtGl6NAKNRDOmmdGoNDuaN82fFkwLo6XS+mlDtBHaOO0M7QodSteh69NxdALdlG5D96T703n0NHoBvYM+Qj/htgAKyAMKKKGFNjroZpi1TLCNveznIOcYmFionDx8/Eyq1HdWL958+DbZVNPNNEeZhSosscoaGxxwrWPuC5odT+a2dOhY3XvFLzvZH5I/Jcfrz5++r7EN7gN9A1tPbxo8atw/XE6j0W9sGpzO9ozrt3MvksfdffoxZVOpBcqN0U1ngkTOvSbg/zLXEWv/L4aoGf0c2fHd98X///g/C8oUpedSXJifji1oLWAWkAsMGx6+Xh5WZ7PrHbNPpXl6enXzrK5ODp5jjz3W6GKvmF4UHm6CfbPke65jjVZOOmrWYZMmbDFmUJcOjepVqqCmVCidWLIIfAH27dm1bcu6NXMDfR0RD96RHw1T7GA7k2xkjLWM0EsVpaQT1ffBPIip9tylp+pUBoIr2zytvdSDPmDKzrnEW5pncymrchSq2/wv2pt9CNVvxHtrPgmYaxZU67Ne1LmvPlVaj7vpgodYfxrfqinpJ7PIolmrDLx6fnLmPFXzK1dFoURuInsAV8xGqb7oiBKrz5V2HUBPuw2HTFDuFlT35gx45KAun6wpz4nhmY+abxZWYPXvtChf1Jep4l9kuszrs866NLtN3QBkGaxY7reLvQkHrQcctr7f7mtYIJjCeVeMAlYPswN+pOcmcQYFOR7XInCzb6gWX1NrcX2Y1kZv5fW5vgJgBxW42m8PeMADuEWDLJUts5SqvYlSvgWZ8rxWH7Prt3TBwrz1biXwWIx0QRc4stxd/7KuL8Gg70r9odlAWUl/C6mB0EV1i7TGVsAGSjjqQvVUMKu69zwMmSJHPVtHSzUJEXchrBcsoq9kzpX+a8XlTcasv9GagwMeGK9R99vAhLMP/9+Ln5j+DJQRLplhx4io55MtHB3CPWo/p1DUGSCc0a2kzv76lQhugkieQZjOwBjoGTiDvryi5XsUccDZRRASj3vKKi+TO3lxoq+p+D6TYbHoOjfEIxBDRGXOUHPyqJ36nXQ/XpP6OR5lc2gA/YUb2KC0sHi5ebbxVmDtO2DzeyaQqw4+QR4uDHOL1wuAM/f5suhXheLL8BLg06GbHO4UcIH4O8ryhx81qABnddBnsfSqhQoBiOFLMZ9XVMo62qrTmY3PEaFOsKCFijQPLpI4cZhUN8CSKayEWKGyais2aS8mG/Re/ZyGOD7j0BE0ToSUENZK3UB5nJ9HB/12ShhrKFUs0kbk9RS326UqLJVmsAACSKVMU/6yMD8IKEIQYo96mCNHg8QBbabQ1SFep3QOjGEpQK9QCJUKPOHzjUkaAJJovQJ86vlbfK4JDEDzyKEYlMrDETPXDxmNAumiUY6XJh4nhgCTuoSnsMzjbd/NKCKq/cAJVUmwcFVRFGVaa8rBvs+0C2f6GsMoCMKouRra4lJUuX01qzN2LQU1475wayuxK1VBJA4Vo8IpqpApO/T9wOOB9OwEmRs7irlsHVGqGacJ3+IG3HSROHharaWPUy105SUnkthucPWBryNMiFMjrRof6WGLC4DVUuBQ50Ss5JQnFfkKrmuob2UStt448UyvFbTGoyymUX1cxGMyqqMWt/A1ak3obhZBeK0jguGAFaAdEyzGAk+jVAEW9aqifJU/ynGUmiBSZaoSiPddgw6pyvvIqpXZd1urFXxwvn+aghq1zE4TgsTsoq+qPygJ5AkMR/BYBzoxBcsSwivEcRcWk2wTQ7DDSom8bTDNi1Xhxj4c7w79oSBRTcKUr4L36z5Km/H6beoAE9G2WDXcBGop0lIQ6EszEvQ+knRTfBjUr3IEg/ifRvo4rvk9+IDw7J2xPhliwOYu16juCW9jJT4a3IXW7/7iarou/4i/8/jbQXWd6vMHWROn2R7xmlwUZ3IWBsZweIKOHt0qhqk1iiO6dAyH8iVpJhjdtMcg5knT2LprKBEMZYahxoXkHUxsQZiJAItiCEHyquMtWyftLyACS8GS8ZSoOZWWc/EVEFtubqS36YKzIRLhzMI9xYESiv+ZQpJIrrVdaNrDpGvJlDLlIMiylCc50F54tgMFwwAFk8R0evQw1VAL6hZnl+IK9HIJrloSt1uZkJfdQL6lqm651TJ+s/1hYOx5Onyylr1dmnKs6r5VHnqn64lD9jozSaGqsDkYSe3jn5+qX5zNGngvWJ7wNDojplP58Md7FThDXwZJiBId3YmA3HmY7qDB8irP5F5YnmGj4r1A31NRTnPVcn+Dha/1eo0/9ooEMfrSFECnHazzgmF1yG3Kfjc0ZXOP7pjdL3fa3sRbTEPvJLMNYVFpf2h/0fnYlfIebYJxuHSqcAHvlwz3BfFHEZ+9PzjtFshTHvkZWTbeuZ2Ex6X+sJRLxI96jGTGIQR0u41/SDfVDMQPE8hZlnS21z3FEQ49CsHTfAjICpive4wktz2LE9XCrm/UdBqbluvFk5qze0cteRM2594de/9yCxUErnCVMyTNB0/jFOoe83WUl7v93u482z3f31sImCp3/H1lxqZqBqhfvqhd89XZgxkXnJiKvM8Wtb86w/GdWJ3Xl67scz+py3bRK/me4xuduJNYOgk5Gtd9CktQnvDgJVEXYs1iWJqxCMMJ45+ULRBLUZw8OXl8sInZwXyN9ck7B1kMO8Kvi4BtcQlLa2e33OheuXNdwq86vZRkc0FtoqJSh3od0cVGxmmzkuvLxoVoN7o0jnpRro2WC47BTSdaNF7451v0Lmq070XzsoKB73eqn1Qvm/9e8PEza19ThNT71zkDs5m93VmweKGQZPl+4JPWK0P3GgnCRuZWR94sOetXgANnIme62L+dImXvXlvWKHSQGcP5bEksubabUzquEZbWn8sUhRRTYBrjs9IjCxFSkFMoRyyC7I7yPkPwXpwiL+c4B3FUZjrMZaNNNFxwgAysLP7E28kKimJXC3BGxmtZU/Ck4lRxm++rW6ObEuaSF5iqkZLqkZaakZHakZVSJF+yvszKxL/c/3hxcvOM3DbI2DZSA17cBF6RRdkgvbgJzFEwPnDlKexQDBZBz5WcT4KTOWr63NBwAQujSPItm5MHbL9d2KGVhGaQh2vWf4JuyfQFd17CYLhy3deKtnScV4npG1fKOemHK0IWsBcu1ItT4Fdql/PmYrRToIekBooMG05t19pxTScPBMlkXjnO5rPdyxcvUOytLOMBT66GdcJbjBWHJ9b4deuoDeWSCpkX8zeFo458eU69DQ9+1P+SHHWyXsYf3+tTzUqj3RFKV1/R9upxHP0XxgtcChbTKorUKsgStrzeeNNx6V7CTi2H/F1PTu2fK4kaiaNXOe/92pTEL3Jb3jbBFo8/ddaA5rsGmaMrohF/C8SBhHz/ew1F+XnH/0TBfsDXB1YgNOOoUU9ysHUf02jP7n9PUhwgg9gPioXjPFiTHDZF1+Tt9LygyVAfJb70mVkqii73BJ6TmyQ3Fu1TfNMR2EZ6XInfuCKhsdPaqrjWRcVL8L1cYnXelw7uVwVecfXfU+q6fluWLN4S//wH31Us694R3MQEdF/IbBjzKA0fqtswQk4fWH8UjF/ObkSNcm2vzUY2PzXjIUs/eGBwX+097g2QMg8eHH6/5xhg/4HiemMJIDVwLnLo8zVn802CySKVy3JzSvkg/SmDDyPnU37g5bVYhshZis+F9qnUS5EWRsuPD1Zxg7uY1/ffkav64mOXecQxpyF2Ez3HgHits3Lr5GSzq3Rwwji8WF79xefpd4l2hPJqDrtV50vwVj9VGT3JjITN8XBsPGJt1DXJl47LXcoThbc/9tXsxdMM37HD2yzT6DoanDD3/t4TCv4NFexesZv0fzfWcSXNroqE9GcQBLtYraCeGMQNhasdpq80xb4Ql8LevLOtbNvZt/wWl0sdNBR2GbMHtmwfSG/XiWFL5rJz6R3bDxsyO62Tx6bk7usHdkzNV8VRS+8zHDois0fMWTAue0gPVV1uP3PzxbAp1aOCx7N5x4j82HFgJ+gxKk7+n1QJrhxbZ5zHAZqGP9+cSR+L/kvANKVWeM53ltLjCfE7Tv0cc/kSZWvN4lU1R4Ggq+710QIkgiAgUMAoGAEOIkSHBOG6QUxCyQTqSCihQAGtFaZok6mB4H6w0+8pRRqUIoF4ye3AjX4NBFEQmz/0wT0W4FJPckGTgqAzkvzKS3gE8sPgwkIySqQj4CF3AQJN1RcYpimkrrguC8ycEZaT0tc5o8JIAaG+eUM9P8linSdYtFIqmMpNfDJqNtkB+Qr2a310QI9+Fdi3Yvwb1IuQqIPc5tvTb/RIuTf52oBp8uzHKgwVwjcEiSH5NIlT9zjkArti8vrk6FEqrw8oWJNlKoluL6hJUz1SEvKb8LdBZ5UvQPfLBV4y06P3angqooIEximxZZyQBO1gLRLsQKsgVjb3Bd7g1DUEV8qKkhcovyO4tifm68cyxTjLAeGs6nD/yOnPyBMyFxIvaiAgmtr9A3/gvQISfnrWCG2gZM2dNcOxHSNCmhrTQ/1yHnFgjPO20ATHDbELJ6j+BmLZHlPW9ltVeJNt8jUXPZoMVcCbcrBOEGjJjZZHYNTD8ycce6FRp9UqwQ53qIZ6FmgApcqLYCaDtAjChEQZAB5VrNyx6Qf8sRobPzRBtDGLYJkiHuA6nQXMfuhbDFhcQ0dOyoQo0SphbGV3S6o2l2fSekTMGveaa7I9pLdDtv4QmOQ5vRQ438pNRplFnPPWNxNFCR4sK56B3GGqqKs1V1zaKXvLkfg6HNtGsPMo5eHtynWROHWN6coJ+FLh0WT+BK9vZGzXwdKPaJFNdvdwpHY90IsW1KOEUQEAJjnyw6GsMbuNYOtByv2bwZYD1GBXPoop5nYelHIsvbzQIfSp9Wn9MI46lBxqIzJSaSc3voUgJXh3FuCA8AZDIlGnglBsxgkSBEt+FB5g0EvgPtYHDe1oiyCaNe4mVgXxk2sjy96SpUBw7hXTizPAlHMV3ffiKwhubDmd1jdByNaFg5EIiSh3OYQvEJx9WXp+GrSEzFPJy8cLJ66Ur50qnryqTGpS8X9NCM4Q/Kp3Uy4/8AFN+MKXha1SIVtj0Rg3jbaQ0H47RdX2JG+Ie8fXlaf4CspPQOy3+o62/dk/z3SIl7Ux7hnTSedVtai9pHyuFiovcn9xO2iiZQ0EyXdmfgCcK3trllVFTWvvGUuheO4a05MzBVNOl3bvVEAs5yu6g8Cx/X9t/2wBsYP1z7L03NPEgKgzLMvs4445XdqVuKCNVBUX2vS/JrhA8Eu4dkoyYw3PvhSQZzmHIPo1x0Jgs7hB9slZ/G8T8M+KQmVXkC6SaFiMlPhkTbsO413aH+Sg5eC0/dL/Bt4ZsTrzfcNL3RufRqADfo1RY8HZqjUPRvI44ZGkdCOCb7ej33XVj9ETXkk+UI6TvDJzN55+uiv7ffqhCx1fLtBpc7Nudi/0WE/3d6+bbO79zuiu2MXEdxD7PHQv2N+JPmvwt5MHrAntHzWdSPYAfry/+0ofpz0jGkqd5poT5z9HB6a4iUh2KPEMNWIMHWzC1lHPQHxjGyHcByjf4xkGJnPZm/T8dBr3gz0qRT0jyGc5OvJgIiHcqdNqDYb/zDX1mRe/IAqi0MF0ngxy6O/OoW4IjOB7iYhiP6ATxH5I8Rx16HOPmOjX+mhSHBhno4zjTzhSGhkux10TV4a/F4lchQd6Un5J8i+xqXBTIhjJbE1xOQUhAbecs2JIhlfAWoX8y0x8WbRS6zwkImtNdQWdAQU5zV3qv8l5xM5IH8FBDpU0YFbSn3iWDL2pr/ToD9Hjm6IgV+8J8ank/J+6Nhs/iomgxK+KKEsjkkHBmghNUR9QDAxUTiask94yzriL5nxLX7ZE6SlZCrNHhQu9XUGLems3H5UMuD+5Rq3RYTXVTa3CH0IaI3OhxkXVXrWGMWNkXlVLWqRVP0ZL9xXJn/koJ86tcAXYXO5qYlXjYZH4w5owHfrdbkWIRiynWi22vo5qoVJBQFWV9vcWhXrS+5k7ahLJZva+VgQqR3soqMO2Fb6Rkfc62Ll4iwjyBRNvjBHLzfziMLGdYkslj1B3FrvfKc8nmCdkoWgVvuRrbeLKSL7XKMvlDyX1j0q5+qdaUEtasVqe5xzYAjYfpjyaCNKhZz22utytSF9601yuUEXbwhNnhY4S7TWdF7XsbnY7ve2bAvZqZieT97IXnCWQCu+1+NKPtLg7eXD4geG6WxFOg5jLUQdLdA1VUHdA14SrRTIEyf6Sl9QIY/vZ1BSv1+6J3xr+oGc7XXRX3QtirrYcLHt3Y1RMqIEKL4z0+XbzTqaAOs7X7TWVAiVMtMWGiqsy7G5/zR5LdrutmOHXjFOWAqZhY7QRJ8sFJSZnapmw8yXobKDLmVKulNVLmbg/Y500Zj1CfPHJB1/+lLFkDPL8kC9V1xXM/zLHlctXzFWhS6HiruI30Wl/ap3Bn0nTVAiWfobyMMSnBPr0kfw6f3quqnyxOf/1RgdL+6vMHygfmhVNVZcJ5t4H5jTXZ/alXEslTylQalIp2GgwObR8jLcWDZmjnttUpYcZap63PtXcRf2cs/QfIO/OXiV8isOLGHnL/OXEqsscsE/7q+5LGal5Cg3Xki+infwwT5mW28UllYN15yyBKOrzxrCMeXHJUDLoCj/42XLOncXLQwhrDmEvrSfHORv/AbwYGOMPEMok8n6BfBVeTm5BoAvd8RcLrgp1ltgg6R9kP/RS+Wo8GM0aVd2nOY1RfTwN+HhvLKWr6EvJiJgWz6gepne9sfNkIpq1ykmvw6IlvP4yibXOpN8wK+R5c7Zh1pqVsydV8o2KZeG8XnGWsyup27jNU6DOuIi2zCQ8qy9m5s1Q1gqyqWfWfcazURzwRMv6AjxaYudcYXpCiMJiQ0t8KROo+YLMZ6q8S/gcqJ2C2B15946+h1wPMdUL1ndvanQr1emyv7r6PE6beRqmKRLO2fp37SKon3FGso5D+5ot5+zeZIfd03k8ZXsU3mSGKWFZVhE5+mk+6yomju+6UkrGWEQeH4mdkNHDG1XvyHH02GFTuTXXM7G6+kaPPXFB0MOxLl7r9ZaaFoVYZqMp+nYxN0dAZBzG/879IvpT4uyca5+HhZVz96Algsf+KlRhlW5olplMJ7GYUVY3dBkyYWSUkSG0Dg3Qjh5P0mT/zfaLfBnOLrTjquPS4Fss/EnrvDziNrVeqLG7DRWCf5u0X5FrJDppIvEDG8LTA7OdDQcRqbEH/VTJPWyGwkZoyIgMmZxxlEIw5FyGfHWc8ujiiKRjfjvx8deHMT4MHtT8wbc6/tECqWtjrwy9w/gqdV5G8H+t3peL/Tcp7QFMkyTGZXhIxA2mh3hH2DwUPnIocsQ8+Q8LxBJOEDj5OE5yBhKChLPRcUCJALMbaCMT+7NsX4V6jMTR8VdXJ4J1FlEYp8lATalCOa+Pf0sO1jOrayRvUH6T9VWctYcmfz9+QwwUnDXQFBgQ3+b9vbTW1ROiQ31b6+UvgwiNb9i7RTAMtq9SUhwshqv26fPZOo+Fc7atpenBmp1wE7O6bSrUSG+XsruRlmPmgBptN+2VldnvVKTQXlbx38O52BMmXKGHyzE5fQRr1OekUug3eOJ80tLeAEcgDkwy0sWb7ZOZn8om1XHpXavdYKM43nhhbeNUPD+hbNVHmbE7MyXXCRmHrAvgaWj/0HTPOKQDXyAjFoHtDGZoo0QJppc3g7i8D8XDAGkb4y1ZtDlt84dTFvFiZWYlw4oIh2mn7EV34MS4vdHmztBGYFlmBtCgz8UA8s3slR0rWi13+/QlbSPydsvSNV/6vqA/Af/gBbORQxNcq1IrF6EoOlS8syR9+96ywrVSMb8r0sPQuYjdu2N7P6vBNNR0ItSqyso5IS0uUna4yn+mvGCNLCWql+9i4qLkNU1u7GLVmbrbsVyTnSM1bZdbHK4eaGXtwDgn87rrdaAbn9l+3bnva59z0BsgDhh6J3j9//Z9a96HG/72uftL94GZycwNzDxZel4gePpzvZMqaHOFnKlglTz1yTW1EJCPHMo+dMRuSJC3CrXLut1xQ3G0d2WMrkRHEjP2FZ3tvdap+vAvj+kkyr9nsl/x9wKBx636sfr1B2YcoPdb9/5zzv01HbnXE5cdm/1iYr6nM1YaJ1WXLtTjHU77tlhb41dwcvbiCDbPAPI2/anLU1fXl//0ZWlrCuW491vFuQtv5T7HU6jSlj+nG6dzIhRhC/+OoOsbhtH/LuxIE0+DiC7PQF7itsa1HfcK+3PaysDAmoEyYGDCex1rG7ed9xfoeWsN8JzILEJxbKv8Z8dCCmUGEXqh+QX8df6zGXFMko15OApYfm3RzwmFmCjwMZU9lR+sMgQScwxeg2XKVUJgwri9Pu5l7K7XyXo3qycOrwo/cm39NQI5EylOaNe5D1ytLG/0XoD2gE4mpbcHJ1zWuqQNpvkYgP5e0zuVl9u7q7qmb1p06ZkCRI/Mfs2ONxpgDmdseyWob10/Ov7nd35y8yajGYv2nsZ9RwtPbkmAQJzegFf3W0+Aa03G4Tbvr/1TbmwiaVu+KrbFT7gLbcXWeEOWDxzi/+S7hgxvuQlJsWDw3y1wbKGXfmjt7VW3VwgSrNQyDYkksaTZeateuPHSn+uk44tL5TILvBaqCfWHEyDuep1gy2l7PUTVbev+2t3Je77NQ+Op2fF8h1GhEfC23BqTnVWaFE1NV8lFLCWdI2BHbYieFViH/5VVGnseaJIJbPZwuWpAkDTl/z7fnm9aTl1xQiLvbtwF6/tgQ0fsrtBy/u3ujg0bbtPCuIRnwX9tSKlJumVj7UhEx1RH8ak5hbB3xuIUJ2oUi8+OpNVf4VpZPQVc3F3DWyan06udJNKfHxBJryc31R4AqK1wxxqHzKHP1bbfeu8cbgx4teg/XPt7xbPKsTUy25XFbymQBzf4+iSVxkOD83PYTV7VRQUh+atuT+5uviIXqEqcGhiaqrqIbucEDaPasT0yxwX4NlKcbQ3v9NIMHVxBe/C/+CyCDPNUQOGZikTdvgV/kwoNU95w+7amYdgVaRWLuwPDzLg2epsZGKXL5n7Qnsbt3+yCUTI263FtzMICdy82oCtM29rHffMEz/bz74JuX5GIZyqgPMUQZPgssO7QDdcbwHDlevz697HPJHD//uU9YKpxex+UeQXx09xsm9/Hk+w5Gr+re9jMCi+eQyxhsZmc4SnwUzEBfAi3oGL6CTI8yc2LsQQHXoUXm7nnqsaPYx9Pet9sm+bGDyrzegDCtBXTCq+/c074NjPVcyTS33mGD3hrLVx6DNGWrckD9h6OP146V1joBWkxzvAS+JSwak4UpJhSmKgJNa0/tlnH3x2FA/hw11Eun1o+ezJgarrwBcYOBDhAwHvE4eKe8GUB9wO/OAJKuhdDYbH37Ri+gOkK8S3cG2l96/FZvo69147mUsKT7ie4Utzj7sdANwHu+PfU347dPF7I/jvGvHFJb0l3WW+77vafO365sS79c88s0ZlWTB/WdYRzpdO18D+k352u+xhQ2d7GamW1b6sMuk2dsiGwpgeXjIl3ijOWMgBTnT79d2D3SwDfm/n/3rqk+jpHP7+a1PhStyREKoPr52IXGdgYXhgv7jinbJtUd8ydMWhOVOx3aBGs2X+7OT+Su/NSkHBYu1dKzYZ9d4ErT+cEM2O3KUBJaPjI1MOpkcsC15TDi62mQaF6SYUgfZwrWhSEnnVbyarmqdBVJSz8/SWTZqmOJIve5yoCmGD60hIGzAHPCKurKjwaqOMWvvFxB1JmN+QnF6Xhe18u+fYVjSTfpbafXEms19i/HY24ZjBwL6pl9Dgbhl6zWl1CSh4X5bDmMGQtd4cBnuZsiGFcfYcbfDVo4w1i9QBLbGvMltEAN8Rbih2t8GAmeL5Aa2INlWqViaoYL6vf9VOuc64OZ+NqlpWMLuj/6UpOoYNfDnMOzPD2f2wiv3Cgb/kqnZOu/6n+U5p+Bufn3lMMC77ybv3dE5zS/6lmCEPyXLjYyzOWhYvdbrdWrtglIHAWeO0M6alW0yXXkYUTwpt1N3X7u8Sg/cm/dhdQktLDe4s0H+3Ovvm3j3tH1fqG+rrD7ccciKofO1a3bqlh7fGa0fjpkPjskLjK4BipusFA2B3FlCLp5/VXW+saYuqAjXfcpZGc7qcf9g9KbRMHpERutJAYDBmI9EHZ3N9Pu3NGLlXzJuPWP12eYzZCApFCGN0iIf2SBFn83PLT9XGTucPVLbYVoq5M1ZxbLqqwbakugg8X3hidA503QOHY/u6s7swrHu6Xhrsyu7L+8vAEOck+ALnKB/HlPyDyL9AZ6OdP06bB8V/AbmwdBHhotn6YDoU6gBgSr/wgC1GFQe9xZN6pnfxz+unY31t/vzrtnCysrprsBr2+0778iNoa1eZIHb+an+vq/bnD088vMn5Q3Fq849XcBTi4At9uMIlqmtHTDMJfsjHJw64BuFtefTQPA/1fgbRAni2gFWRHaCPZU6dTdUBINMTGBTNoNqQM1v9qdkGIHzU+arCizlNZ8GZt0DXbF9Z75TWPhQYEqCw0fo6XdwGeOXvfTb2Lf/t219uphQ9wZOpt/JvSu30AeyekIsbe7ZL8m3Z2GFOpXcaUcczOAIyR2f0uIbPz7Q5jZ2b32wS2k+8D2Nk2KqqKPfQYiwsT35D1Bqhwev2j+l9ew0LDyqPiQuMKvn5hnT3K/FV85BhWtukj3G+Ues9GgEkGaixwVRwvdPqa4RCoH8zCLIAQg3QdArvB4JQNAAcHJnPbG4BHnflyBnLoPks+iE+xy8WoxydOnnhs9PZE6SSjRNOTponPAX5rIw+RH2eT2ZRKRlXio/BxRsFgIfaOABm8TlQgChUVisLACYVufJFCpJ2DFheIQ8WF4jBwQuEz54sVYu0hNNmuMR3U6NSC1NDUwtQwckKpmZ+qSHWfWfrN2MJ1AYEz7770fwHbp7MlPhLJ1wIedeZJbb6Qbr1k3fDUE0k5eGbmR9Tx42S8amwxTJt8Yj9SWRogHCiM8YmLFXKi+OKIt4iNQxr/KrWdkhCZFHh8Ge8bZz0wzXZDphWfsFDdLpL+H1VARTTiYa5zxtfw4yGfGMaGYxQ4t+mAqel427q2cYo8ULYOQ6G5u9GkPDKENDd3mkS/3NzreMv6lpa4xs+4hloEhem9bABww74dZQmk5HWsxjcylmayWATgUYGSM842QwRwosuX5KYHlops0Q+iHMS5YYX5+WE3ByNnLH5+Ye63ivknqlnc2uIk+vACAdMtrQy164ba3bjNOeq3WtzrOXqUTqTnRbNGt4EYg7eHaqM8I3X2gRz6lN24F+LjDhH+nq69pq1k9g57mnL1g80pUQ76vbZVSDNuQTnZIC1YaOYaY5WS64U3LngEKBMONHoyFDaRvB6DhFyccaGRRZxQS212gMhO+DRsCXgRgmE4S7IlGhHKQFJnHZZr7Nag3THuMLkGZ81k7oJCLKTF67o3ziYD87kWNrwSD+Pmw/OQyCC88ZpkCzsTtw82Dk9gBkamblBbe4/X7+EEyGk8YdsGmXRo4PLVgYErVweGZNK4eDWFI/EMzZPlSqKiiiWyPM/QGMcyM/17BGUlSWGtwXHTngUIUYEpJmG80pLJ8ZdPYl49GZ8sK4ngZxljPwcInwWEoOoWgudoEfPTlw3Atf0wa5zY0kHmTxvJmTq+dSGT9G2v+TbV3HoyfZEJJsqNG0GmycM17+2cezsXh4j6T3n2o8baI9w/fG/LKGEosUfas4gD669szyUGhnbEhOKyYZzgx5j69WoOHWpkPzAJ1uHwLxfgteM8SeuIIqv+skAg2M4rr6D6oDfHaaT1xVqj16p1B/4tRdBGtTf41QzbfQ1Q0Z9DbZ8SWx9r05qiaje7c2QTYOpiFEPsoTbAYMOT3Zs5VmuwPr1/Z4Jxkb1YAKbpw0yWw8Di+aHPG1am+Ta531jGeH5x2aZBN53564ZfQiT2U/EFVrBl8rrKgNQkiGhrOjudIKV2dZfHsh8HpGCL6McTeWt1DdrCdOCknxI0KRMDI62U5j7HteocgvhTmstCw4ki4Uld+GgDvQGf2IgBL+PlA6bdRZeLIarQMKOfpRA/g1Gskn7G45AWtKo5jcMM3Oh1SCrWgpEg97EJ15pBEn9eCqEfAyf+aik7igPO1OLcqDht0A4WIEMIysjqA3ecsIZQNwFDLIZW0uvWHRtwI43piE3AEJrQMBJWcnDXkKeFMPpfgh7CQLObRnFVuJFO3W0EBThvyJYP22+dbPMfiiHKd/Pv8iHgNnJnmWBZTahapx3yhHKu2upI2rz7F5JJOq11LUAm3Hdxi6OJf/erfsy9ZfpHrsX+wjHCSSeTpsoFDUDAeT4+XIBI8QOUx+fhSF1lXWlbl34Lal9Jgp5bjucLT3V9UqT7SlD6LV2lbcoaZVBAYK1/npMk6sXgs8EX0qhcJ//awIDw31fJfg8Ll4qwQ3oqPNzl67dF+RTa2tajBD4FIaqA9xvuoZbWS5zhS557SMI/qLzAF/8RkLyuy1OQadlVxdtI2FgYje9eZSlMt+yq9HhgsU0VbDHcOuhqYWC+6KrfOtJAc9W3b0Rp4YpHh/QtXAfsqc+mWg1cLRpGWy0sLBpu2Qo8VlUz0tjcym7L7TMZjM4uPDvds7qTAfR4wXCk4ZqvP2oyYPxkjAmGBIsQoYlQDB4WkaJD0sGjwKvaju+OceKknGIjb68k7yRLJi2lkZLrm1a7dCUmwSaKkpxw0MuAvSHOyiXdgCvnudgQkoPJzrGNy0Yc8TuW6p0Rp3HZJTaInEywoSbIDbgu6XFWG9j63gcTkiMpiTaALOWwdrBG3WQ9sryteSJ0NNgrMirrXK9qAQaDkGOK1jFFY7FwJlaUvRXd7Op3bCF0IccvZzF0ERgdPOVgT0kcNXO8i4BR4C5PgsxKYs29tWJMyoughiIkHKitIPOz9hv526Eje5bN/ho9YPkeLlTi4AKyaxLWKdoxOpuRQoTbxgzAxuNTaoJ6+6+3HRXBBWOzRmfPQnV6cNBVpGkLxFd7YfLE3Ims3RBIPjPwuFFi/IODk0IfI9g0RGSUJC4dmrGaVg4xOVwkPSigZwxqc34e0EstNnZN5LQfn4mtaGxIK4FWD8szBoszImHTw9COKgbhX8l3BJ9fUC8R9+8OlcBrpMljy8e0EbGda9bYQxwEcsrCdlEKM9qYI3QurgHmIx7uHjgPd0ucqjIQuvls5qfZ8fliWMPYRVhhTxdzL4o/VBd1g1rKaSoO664Snjl1+y+PAA9SH8OXuAHcpVe84wNoojQ8DVq8eR5WbQFRwMJFmbDUVIZ/Akk34rwzXd87iISEV0nushibigxjoC+dD35Ukrhzrin4/4GMfhtrji5yOUq6u+4sulP/oUIQoQfTqtTVgZWeftxt+I81HBHSEHNiJPgtUZyK8SGD1pxGYP+J9W1fbtWBfTJNfJpSd34nJH0agJOyUxtTN4Izap349FzNvgO5Vfu+fTmbW70PrdSqCokPEogR5mJEkCAkvkpLid6XW73/qmhLj6uuChWGRMskDiSqqlPkUcDlZmG7IFWQplARSGtv27BPpRCIbCT1lDrgDXPzv/aSjvF5BO7n/Ny3IS23Env/udzXEHDtIrhx9/gecO+6LgB3LnbXk7AbXtyjVEvYHWljshXuH+zhxkVw/bW855AHl7BpJ4ob5s6wG96ymDkz18fmA3ql70+WwiQ1YpYvXplv9whRXj6ImPfXQbgY+Vl3b1H9asi6wvqChsO4Q0VNhQ1DyCFEqPC53juIuIjTkKqkP9dnxyH2wWfAsDkkkyMMEj4WCic6Kz04WkWUQMv2XPzcNySpst9CezbFq/f1lQNES3muYS/Ackvj+uKmyqa6+7rlSbLyrrTK1Ip9CUV3S6Dltd5KLyVXU7kpKYEVzRKqt5SBXxfr3+voHB216Xdnx739Omm9RCdRspOAH55bmyxyQm0Imc+7Vpsfm197LU87uTq4WpsbW6ar2AdwN1+Xu66ipqJEaRAnkVaBGV6WBpRk1+bNSdXZGh4ECgHVvARPNk8vIlsNinPqcocuJTlqPlcvOjSpGgIJz25lOSwLtx6I4QC+W1YVm6PClZTXAO2RPezXgjOkUPF/c+Ktra7re1l1bmoSQKhVVad/zXwqZ5H8sTrvq2xw8zkMIoQvSlL9PYsDAjyUrx/cfpj84MmD1+7K+IYtTvN3c30LZ0OhpiefLT8jWDLWqma5I7FxvNFaYZD7V6hJJqt0qy3PixcUHOQjbAdLWZkmUJRb0BWu/y6Ji+WO7GhYyyDCVPi3c3p6c2/xuOXTenqnlwF6TmcfKpRohcfh8ESifvTqZqqxh3YIgWhpiINbEaAXypgmJdvgRCtDA5yhFdFokKQp9bpJJVjhDQwtiQQku9DPcHzVFJVoBccZwq2I6NAAadY0ffrnX8eLfZ6qHbcw6q7UPYXpDQ66uh2+iNW/kKGrnXFfH3tRoY1AzPckkMp4rhbbj5odVWjrpl80u5iuC0fos8IMWTZUuHbdUbNLcm0d+SWzi9uDOH8HB5rV6rRvv6+PfSDQnX6PYvWPHG4dOJ7HoeSXxaC1lUf0sZfStLFRl7D6F7YbUIHxiNmFjtqOM73xdZwmwGmsje8L6YuvDWqB/A8Jaq6L7z3dUW1uKXH57GIVLGcWx0fEM4t9PSQqf5WnxPER5OYiKA2OcHYVRxX2qo8CNgxwjl3h+NnoHn5Lo7/mmJlyXtNpi9vNrf1cH10CHBhgX2yqL0zju7qkwHC/B/fO8n8zkJUml0qFUupPJjdoYdHfuvpy3tI9jo8Sj+o+LsZb8V38vGxC7Ib/AhQCyJ9gzbQoVmZuPjmPjzR73Ffj3IT9HMxKizFX5+tmnU9j4Nms55gpisgl+36VsYyHp2fJlwY5sDNm1k5YhLUOjMu0/w9laIw7PGBNigowTWjXshaYCbFzrJO6XBzbt1CMwmlCoV7d9ArKd4jMLl8AjMeiPCAQ2E7dggizpCsXwS9d+nNaRDwt8iuN9pQeGU+L+A5d0hnS0tLSGtLRHjHBYExGSOqPkBGIS4F9heyh2FfZhb+8PSDAQ7WiRVwZfhQ4+4tspDcbeGV45Ut2wVMVELD6L3xhfYqv7GGFfYFPNjTNOt4ueU1WdMzqLNtk63hoGkDFcd6hIkm+noZ4T1sSXbh5jObno80n2XgSDD1tSIYP6zNM191Fknw9cIZcX5LJDeOxGtETGtGWhyMwfIlI7voA991bL9JJvgw8nuFLQkcEFZafDTlrPhH4IvD5e/YLNnBs3h85E2lOJ4sNxVoTDsdq1bWHmgWlrMqHrIpSQYtWi6DUvwpyD+JfVSpo3l+rMflEcPzdEZA9Ivf5dd7xDzGo/x8GgbTYQA0pp/vdup1/YXJdVycjgpsjYTRxFC/OCBca9hhzmJYRKs6xJCsiiNYFlQtYY6Sem73Zc3jI6rgxgjEBxXKKcoz4yojSfwFb7015CqiM6MCOwb+3/BNA5gVZrFIIXO0L2L+Zaj33rhpE+Fa/wJmYh/kWJTW470qxGq3fdpvl324AqIToQe6RTrPMmOYGqJWv7lbO5BO3HT0JO+GT3GUomuwtQvR6+ObhoNDgf3Y08Sa/Op/aFnyBjvILgUI7va3FQTqTAwlYoC+N7hScMo0wgpJa/JPCRal9CYcJwaw/e47kYRB1niU7Duxulw4DKiI6yciZq92eWVov1o4sBmbSKa6UEdTmd4zTvCpdDKtdiQ7aHxRqZfOmf6+tw8mNNZN4XASX2Q+MRiZNTxpeGByxtt8+Bi/vNPw7+Mv14xufN5Z6hOB3DqLULRRcyEIPMCDssbTsgrUsFu+HYt8T+y/HGgBEE/TAu+jQNApmay0qDRDn91K5hxGrIWJLCvciahQSZhMshyy0FUCAyYTghyXDRfYAAUMUPX5Ehx93hpd+3XgKBg/F6IXSsizRyjfroSeaGFDJnZH90waQeuwDaAOzyShkZOf+G09W50tuWcldDTxNokIuHk+76qznR3tESi1XvYeRs2/G0UgCmP0tVlVf1n2hLiJ8XFvLHfay+MUqiqM79Jb88QESkuCZcxLyCk6PNoUfgUKRYSNofPapOjSEAGM2DT6GGYpemoigdEhg1cpnQ00aDln0UAvm1s7FuB0PN5c6YKy90qrRrCZWIwxJRAxizcI5HYCth1QRrMKZKE4DfddNwG4/wvIq9ygqGIzG/l7AajiS0BqO+L/c0dlmzpsd5iEvQuZ5N6malJ7VYc9e24TXoOL8Rn1VrrbmH8vzAFPuXligd6o/Otm/URVXRomuR8X5Dfs12MwBiqYG92MN0b9lA4L/c7/MVwM1GLT1qKu10T53uCInQQk1osZErIeCUOj+hNhDELZr7sx5/b6Ha/IRdulzthl6ZlQmLdUlvWx4ByzrEj9AL88ysHwVZoeDtVOaxCBpxgTqjhMdR75POhxwN/6kq/AAjGcpJzEyg9qgkIfE85ZhMZG20eYYXpA5dNMC2O5OOXjWWdeEbEY5e4BKPfibsxmZbOZ09qAGK14ndmfXXMm+AjCad95OZ5y8SYdo61sOlW/3HbnCLrnXGPwxBDCvndlVZLf4qHzuEvh9a6VRcebGlbsKoI+uFnow/Zzulw7bmbd3Kg/2QkSl6lth8Qp0qqCeSdSmW7ZaqM3VG4Tvo99voKiBkcShxD+b9qTGzKk62d9+l3G+wD7Kvovp1spzFoicpK7V9/huvW6uFv/4zUW7Zx3ITsze75ElZM4B6rjIMsieHpXEiGbbWtI4JKKTJmS3B6+8A64A49trqRcT20yarcrAbXOLMUgvtCS/NhDTD/bfydNGtD852RrQvjpwVXF4hTp8geq7vXQM0A9exde/OB8ZbzluU6SVnapjxNUKF3j4+7EEniPeOIhsrdOoccvIuHMv8XW3/G59xH+HaUfCwJPl599ehEO0bQrjDv/A19/0S4V92n3devfVT3O+9ZEUBTtSzK/6Ar8mdeuuGOhfUuliVZf0Da7Urd7Lf50Ya8Gl83hMMJQDlTliwniRsEh02IYEWXIDqCWPxk2I/enWrmdB0VM4W4T7fUUS4XBqf6rj4qTzjIjE78ozUycX/Xv3wP9Jxv8ZF0PnMngwQx4sGNaNgpD6BWP2dtFjhH5oiUsEEEDSlERGFiM2JR2SmmEpjGEQlamrYWoXCLHXSmAttHewFloJSL0lrmvgkUqiZSxdmJohTreMybYiKNMiIZGg1N+giRJiHmZBo4RRQvSbVg00XtaMKuozM6w+ucd5ZaiUirYwWo5jEIwHgxkyeJbc2Jg3fFgEvE5hQFHoUSwYu73im9vlmfV9TqvVEit2vepgY6d+vXkYJZxOMw+nhOnXrwPEhHteY2WYM1lemINZwI7+ZdJzgJy66St341eFSe+kZyIeXhQdxgahQgCKQExxbX+QFNZqjDDQyShb+jPsqzEh2Xf5yoVxE7JatrgYhjLGh3OqPIlZN3asw+OplCL55UUUVbz0oWUngZxTtrRk5W03vIRX7yAZadi5Y3ibgJLAiOdP259MD7dXDUTGT+pghw7K1tjb62BUER1jE7e1dA4cLMtj2utoKVNg+/7dpmsQd0a2ztZeR1uRsqrj0Lw2tulM7lpjpq5WXWqlDFzeNcWPwGIj+FNrCswK1qw9ONbmm+UPGjSd2MNz7WA/lrOpaU7GWshMpiG5rRW62OXrGh4Owa4tI5PLWnFXu8KN7Dy/IXNqlTqKumzkeR87o/Cuq7jWQ3KtHmi7Rq6+XQuw1jayIVOJ1CanObKpj4s6OK68vV4zEdw++c61BWYFa3eKcT8EH+RlTD/72eM8MmPffnHo4iH2qF/Ynxs5e07m2Vt8odG+xJcfOU4QMsv+zlI3L3oX7N/HMK6INvrzdEk8iRhfcuqq0VObp+jFa9nxRFJ89vUFdJzEsD0uihFuyQr355uJzEUFEnNxWO4fzgwbjUyIj8QSPwFACFmBu15N4wMEfqERVnxGAj8zyT7ONiSBF2uZS5NVltDyLbLCRMFxiXaJDlmZIodYSMUfayErLbMQQbGE/vsNCGaZZ1uPB4hHxZh9SOrVfGxkqCqV5emfmclipg9POP7BsmD94TiRPsxkZfpnerJSQ1WR+SjqnX0oMVo8EmC9FWTlEB9/mOO8ePgisYd4z40Qswa9v94PC6ZYvUXh/hGeJ74wrxDvSWnA/kMU+9BMDxu5ib6GDnSUjmse76RHPFoDhcAIJjI8/3KmOfGLsbH2OOagq9htrXHUhv4TQfR8FkruhMBgOA3WJozAFiyqChKG+Iw0MDANM4dCpUa6RU4aN13NiJ5dyig1FAs4uLArs37mJiRvqBiVQtrk9ZiFLjAV7jEXu1XaXDqC0RZxMcb+rbPsa6mxbJ/ACGOU3h9UuN7vloznAq5T0HlXXYw3wyZG70id6F+yjdnNYTLUxv2LTqAcDte1irOlJLFCmyBR2mFhQ5YmmK0fjyCRMFwKnG0TE7AHhQGNdDDi0tYNR1Lsw8UsOBKja5wmminRJO21xexGoRyQaIMSK/fw1ETsJqJmwyhaK80GrdcTlhMTDzyKtRNsWWg40vrUMp4ZwXIl/rPRWYhADeek5suqMGXZWrIqdFmS237sbni1yamRaZj2XXv9rJ0zTmjjpuuBEh3/1ImIlNSJCS0S87Nr1Y7V401IrYQQbbQdK0W+tmv16vFBBEbqoYshs8RF5vMJWk03MlFWcACjY45AxYlt1wML8Z5d29SG6uEkqYOvkW8UN2lIY6iZ7PIsJLDbrokTjkDMw766fSyCJCTgu5cMFr+hrdHoq9fUEucc9fWraJQ16tvid9yQJCGhCKobnA/arrKwLCQPycQy3xvc8sMdw/FV/A4RqqoF3DAuvCp86BhRBRj0U7QbtBd7Xwx9p+8FV2FRgd1ddwfIYdUJlAJKfLUR77ffdouDotIiidw92fzAjD3P6o4Vz35m4KljR2RaVJB49yVOver4TpFQfeczHzg03R0YlQ5RgAp/M8p0GvUd9fvk/Fb7OWLXHK2FymfK50sTFogwbPWgRjiZVvUNWzOIFA5u6RPPTHD8zvsGdJuMRPtYm5B4bgw9lyapKKXlUrNCkzgxSfYJ9pmZDgF7TKiImknL05TTpHQZN7YPvei/JcFZh8CxlDvzpGBiUHQUkRuNmazpYrO7ayYxAiIvMpoYRAqav5Oy/t/MpBZrtWZWZgO4kuCQnZ1gXwmCYsKSc5REWWUNdcGL60MvKhqwKH50eres66N0eD5SxPsw7IphXNfZOF/MS1NtkVtBq9ZQa8SWWA52Tu+q7ZTap2fyunPtM7ryehOv7KpbyVS79IyQa4nXCCsi+lmXVxJ7L2DQgCbHPsOIjvFjzj+9K5dWJg6mGYNYEPAHi4pkGCPRVpFoBtJ4nvFvoFC2GCNl9VP2aJxjWJgjuNfm58f/4yJMyHY56VbUmW4ECU4nkskErqT59xVx4RQLhwOuVsYmCBRBxdPPWVJQFH/2HIUyZ1h5cC0yvIMEA9Q7Bwvidu+/nRgegAq/UBRDPXpj46FzdhJxTHl+0vbk7aX54tgcu3OHNnaDJZ05Y/fTt54/dHN5+OLWaXdqPDUuePzgoYvbw/uPfydYxAPLf7oTLD1cXjDwK8eIzpfM+MUvF5/4xVtzrkfuv5Yucw6ICRVstShg2IXX3+qsrW5p+ZM2w/Mqdq/cFswY67zn5rtxh4P5nyRDSpsuAT7knx7FfxUdqusYvOOChweEEMLe3OPnfvSVsfvCZQOnJy5WDrMP7HMyItluMQ6AijI6+uwD0TFxO1PHN075f3+aCQ5LiEox5ZDZkVsO/T6WuNE7yue4MHiIy0kplCe7WiXZ8UW8OCOOETd7HWJwZccKMJC3p4EtbYaU5wDYbXAgcOtC02e3BJmJMvRYn9FmiHMJAPg6b5cBAL+mU9+v9sD3j42AJaAU2nhu0Q40FRDg1YKwZE2f0Skhs9ntYkxm1LAEPaIzRWvkT86PjtfagyFxT73iPXMulgsLFaqToLMJ1snTAeceE14TCLKRczYpo0dnqMz5doRO39hhCcf7AXg7F2L6Nie4+ZLPCn61WIBs2Dw8WwDwT49DzAeH5rdjwlvv78nanNH2h+b/n3ZM8RlxsY0rA9tRSaDoMNFkgwoVDDAN8BHoAB+h0syq0MRRtUQF7GBUaCeKLjnGGoMVN5n04fgzxnXRLCtWKNx5RBfCuPLUyAaTJQoLJgzd4oUb8rcLBQ32698X+tZCA302Busvl+sEA2k9+Nlb4P0mBM7Jm1Bo127CUN07C19uIhj5dhZZu4lGi/5NbX5xu6m7cn0r+qdYeZNBwZRUKpXIlyuPBpWNHLZhdONiw11HdnWkChKdhto675bKIucwhlOI4jRyFFnDGqsj9aeQhpD2R5kISdfva+GSKpAlUamOHG17KPolLcrSfokqnyJU9TFbUaKcaL9Vksuqf60liJQbKfhsItRZKO1aobriilU6qqhQOCXCWKb8Ap/hxNe8JZLtuIfU+IUnE1+r+HG2KWktZZ0TtYVvS+SQykyXXCuFAq0/Q5Toj5xnuaJuKGmDsr19q1TOlvLps+tD2K9l6mS2WdDgzuXk19Li+FC0/nPZexCq38wnKOqesuItctvHQtTpwWQYcCWhluRlyBh1lVdPqSflGoAw0IqDZDs7qRHDvVgiB6RQYslS5eI59mL+s2yaFU+Z62OXQ5l6RbMmzbdNymnZysmVKUajY3uKJO0lT+9ZWkJsT1soSc5S/4qc/szy5vmzbColVzjQVMkmZCKLMlxt8Kje97FtRZblGYcZefSbUHnbJ4lSRIJsXOaHZRjZlQsa6i8s6dBHXY6iKuFhNeULpdRxKoi6dUNtQyaSoFMp9cpg8A4mjLnpXesrefMebKJHOY8cUVW9F/wm84m2wS+9oZqDMmPurk3cYTcqZ/HAcnV2QidTmgp3Z6VmkrwUtRxOoBAF1W0O502T4SwakB6OuwZ8yc98SPl1ZsYLxizZpLJ1PWcM0f38EAiFSE0nYGUb+2Svqv9biah+lQXtI77NGUj4BtpLo4QqZo9d8vPDkgaNfVWiWiGz3KQTpWPKwCMr0d0YvIsMSzpgS0Oi3xASPE0w7iZxPLpg4KymUkWf6AaynmrJJYlNoiInmbc9WzI+4cwhUq0/w+bB1H4GQMIzXb3LefPlEK3VDJN5PCcohQlcLBnoDAgvQDsn1+TmnjqV7JkjD5CtFF27pa9yR5JI99GORNHWuWYUHrj3aElj36xFHjFgAiRi9kk4WxTCx2WUOEfLnCoYp6KbQ2X9AFPWUDUYmnnDuI7TLYgQdZxTjQeLpVlxZ/Pju0gulrZ054kakRrjO7V+LepadFyz49hNBkntu8wFW1erFdXHOQp1v59UT54oDtZ/7bBa6iiz+yM1R2KVUXr2sir8FVDzthXxbYLZeujcfDRJB2KwglgkVk1XtO3EKdFqEwg6LjchrPtsJ1P2GUXFv9Visolr9S1MjmuS1Y2qECUlb0Fz0GwK2HtIncTKEsFZpQQYDmlQwfBIoANtRqioku8tSu0I/9OvUkedtcR7rRFTnIT5QBV631JB+QmVEswH9CZHSAZqrujPBOtD3HzzqxImaJga3a7xUMVEJvJN/lnei5gUhioqDpUQMN4PKeSOoyOAfY2mct6jtMrmznOI5QWsYm4kxbXKkII3oEnfQJ48ELDclkBmnPs4hSMDNKRwUWUw7UyldplPBtV7HdXCgoU8RpN+QukTpRDJ1qrfFiq27nwhjqg/hPqZEXZd60gH3h1AHxbST/xSKa8m+F0dLFHkTfd5Ikp9eIEjAfhEAshXAtmnQPjFCBVkmwKhWraDKVuONzaoQ9s2vJ6lQZZw6eyOreljy4KWDWJefoa09X7QZuLYJKRt6nkWxVkOIIzAkmTnnyTEMDb7cMXpTpO+zQ5anCCvoMTXRWLcNny9XocU3dPAXZ+QcOio76REcwmH82EiqGdpM9VTz3PzpyKfGTaeWoLEOe3pDbl8cGonh4MYeeWgudAgkKuWIxlwK/8JsYt/QuanGscyPTDqB1Dt6TQNjKUUV+ksa8nUjObolZcMvyZ3OAOvZ7Tul4JC/bO5QhdJasRULr9HpfXbmpxNHYWuOHsK9VIFJyqDNedk8j2Y+xenv5XzZvFbL0oDhPAw9Woc0/CVUfjPG4zgrewyhA4HJwOQPnR6YJ2w8KXu/pffhy8xFl1QO+oABnbawE1arIQhGNEACxdRQt4KAYLjBNuROQBVIOzk3Mqc/7PW/yuw/9Qfbr4f880oX79093VlUU7Bv3xObirwpWF8/mRV4DN7aM3HD859/AGTCb1fgb1bgb118wbv9Sh49TJ0r1ZImf3/zdZ3Urx4LtmLEkj3bMXTf032lABpT3KPC/0T8fcxsLxkvOUfBmGxKbew4tFRfz0k7C+A8OAo7t+L2P3gXg9DyDZ3a93xcxvotim4teLmDS3ETYxp2HW6JqOudrpdNfUn0RWiyw+PutTV7hJdBLrwiM57OifZ2XB+nUCcITbH/qDTkOxUD0OcwvtdB3byxI/o5IoTx1/NQCoN8PixdhQ4zh460tEVR0bBbN9xh8k5RP0e+uG3dQJxcMUBif0S+7CwGZy9K/as9Leb0bQKduFMcXXnDonY6UYWwLZvc9tuo8DkxLjJWqHxFVsl2xK1eVOhzRKbNuo2gpE2aMHWrxhbJxBjDKDA1q6ZtJYASazuO271KBgd+RGNrhgZfjWAVBrgcH+7t2aYPYZWDM7OwJsGivBSXxfghqa3hyF68dCDdR/UbomuTreNYGjVig7J2kVb65HaCJTWQs1Y0GQwa4rTqDVUqK97huoRGIJaczUYVGNhVUDlkpUppRqOKNVblNkFsD/DoxiY5hRcjaNmw5IVxchUUUrFI6QcpZD3MgR8gaIVhW4KWL6a90PuMTJNUmKSMCe7Ug7lsoF+T8uiTGAZXdLFDJGOhaVJQOp5WMpbpuD5AljyChFeEiWilmCyluAmHlkcxUIQUwu+vvtE967Y3fCOOUZ3KH71Yx3ac3OddLPp+tRLSlfnr5Gr3OXI5Tvggi464D1nBzrD4PTETWGJ+K60H9nw5FghEk6kAcHxkUQwB46/y20Ijg4vCAQ4AqOAUdgIBThEPLnD3oEHuX1zjPb/tpfb7dnJbbuz7Xdszbe2ljZzG+NHG7n1pbXZ1tpStlBGzqKJFujMr9BHcs/UxEwTEztCkx+P8OiewTL5XdUZjPQtnDRqaofPWnDwapgbdGHT9a0d1M/1iLoqqqNAO5q1z7VQa+YaSqGGVOu1d/VnRl11qeLOKkRlFZaKayUKioZOpaVUQJbocTSLL0ThDeBRwuAa8ZJvQOgHPPfqKC/nmsxVtFJIu8Y221FKcqTWqZNI4SDJgTTEiHCAEF+1fRLwsIr4/GA5x46Qg/AhoBoQFWJzjDDXUQCAtYPA32gesB0FTEOXAYb+bcJ3bfqHN1rw8Tf4aTgrPQE=", ranges: "U+263D,U+263C,U+2605,U+B7,U+2594,U+2601,U+2572,U+2607,U+25EF,U+25E0,U+25E1,U+2604,U+2641,U+2581,U+2D9,U+A7,U+2591,U+2726,U+2593,U+25B2,U+2500,U+258C,U+265C,U+2599,U+25FA,U+25C7,U+2708,U+298,U+2663,U+2766,U+2698,U+2302,U+2626,U+2312,U+2588,U+220F,U+25A2,U+2590,U+3A9,U+2229,U+2551,U+25B4,U+2727,U+2592,U+25EB,U+25AD,U+25A3,U+A1,U+131,U+2654,U+2655,U+2658,U+265E,U+416,U+3C9,U+277,U+221D,U+25C9,U+25A4,U+25AF,U+2709,U+25AE,U+2310,U+222A,U+25AC,U+25A1,U+25A0,U+25CE,U+25F7,U+264,U+2696,U+2691,U+265B,U+2020,U+271D,U+2665,U+25CF,U+270E,U+2702,U+260E,U+266A,U+266B,U+25E3,U+25D6,U+2016,U+2666,U+2295,U+25E2,U+2550,U+2504,U+256A,U+2248,U+223D,U+2033,U+3C8,U+259F,U+2584,U+2583,U+2582,U+2571,U+256D,U+256E,U+2570,U+256F,U+2502,U+A6,U+2697,U+2220,U+269B,U+21A8,U+2657,U+2701,U+2219,U+2293,U+26B0,U+236A,U+231C,U+2335,U+230C,U+25A6,U+2721,U+225C,U+22C4,U+2680,U+2301,U+2205,U+2243,U+262B,U+2640,U+266D,U+2699,U+267A,U+2719,U+262D,U+270C,U+21BC,U+2388,U+21A9,U+2643,U+2328,U+21AB,U+25CA,U+2642,U+2720,U+220B,U+263F,U+266E,U+2646,U+2711,U+2217,U+2290,U+2762,U+267C,U+2659,U+21EB,U+272F,U+2647,U+274A,U+2237,U+2395,U+2586,U+2315,U+2672,U+FFFD,U+2656,U+2613,U+2644,U+2618,U+235D,U+2215,U+2744,U+2603,U+2660,U+233D,U+22A2,U+2707,U+2608,U+2602,U+2645,U+26B1,U+2345,U+23BA,U+23BB,U+23BC,U+23BD" };
 })(typeof window !== 'undefined' ? window : this);
 /* ==== VIDOUTE END ==== */
+/* ==== CLARISCRIPT BEGIN: the claricodient reader, folded here by bela.make.js from bela\clariscript.js. Do not edit here. ==== */
+/* ClariScript -- a claricodient execution syntax. eniamb, for User1, 2 xii 2026.
+
+     "There Is No Single Code."  "DEMAND KNOWLEDGE GENTLY."  (User1)
+
+   What it is. A reader of JavaScript, written in JavaScript, that never lets text become code. It reads the text in plain sight,
+   a piece at a time (1 the tokens), builds the tree of what was written (2 the tree), and walks the tree, giving each part its
+   value with the page's own objects and functions (3 the values). Nothing is compiled, so a page that forbids eval and added
+   scripts alike has nothing here to forbid. It is slower than the page's own engine; at a console's pace that is not felt.
+   User1, 2 xii 2026: "this is not JS. It is a claricodient execution syntax, CS for short. ClariScript." And of those who ask
+   whether it is JavaScript: "read it, it explains the levels it may use."
+
+   ITS LEVELS, first run (2 xii 2026):
+     reads   var, let and const (block scoped; at the top, let and const stay in the console's own scope between runs), function,
+             arrow functions, default and rest parameters, destructuring in declarations, parameters and loops; if, for, for in,
+             for of, while, do while, switch, try catch finally, throw, break and continue with labels, return; numbers (and
+             BigInt), strings, template strings, regular expressions, arrays and objects with spread, shorthand and methods; every
+             operator, ?. and ??, the logical assignments; new, typeof, delete, void, in, instanceof; calls into the page's own
+             functions, and its own functions handed to the page (they are the page's real functions, and each tells its source).
+     names, and does not read yet: class, async and await, generators, getters and setters, tagged templates, destructuring by
+             assignment, import and export, with, super, private names. Each is named plainly where it is met.
+   A run that goes on for more than ten seconds is stopped, and says so; no catch of its own can keep it going.
+   Written with var, never let or const ("behave cleanly with memory", User1). */
+(function (root) {
+  'use strict';
+  var VERSION = '0.1, 2 xii 2026', LIMIT = 10000;
+  var hasOwn = Object.prototype.hasOwnProperty;
+
+  // ================= 1 THE TOKENS =================
+  var KW = {};
+  ('var let const function return if else for while do break continue new delete typeof void in instanceof this null true false ' +
+   'throw try catch finally switch case default debugger with class extends super import export yield await enum').split(' ').forEach(function (w) { KW[w] = 1; });
+  var PUNCS = ['>>>=', '...', '===', '!==', '**=', '<<=', '>>=', '>>>', '&&=', '||=', '??=', '=>', '==', '!=', '<=', '>=', '&&', '||', '??',
+    '?.', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<', '>>', '**',
+    '{', '}', '(', ')', '[', ']', ';', ',', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '!', '~', '?', ':', '=', '.', '@', '#'];
+  var ID0 = /[$_\p{L}\p{Nl}]/u, ID1 = /[$_\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}‌‍]/u;
+  var NUM = /(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?/y;
+  function isNL(c) { return c === 10 || c === 13 || c === 0x2028 || c === 0x2029; }
+  function where(src, at) { var line = 1, col = 1, i; for (i = 0; i < at && i < src.length; i++) { if (src.charCodeAt(i) === 10) { line++; col = 1; } else col++; } return { line: line, col: col }; }
+  function synErr(src, at, msg, hint) { var w = where(src, at), e = new SyntaxError(msg + ' (line ' + w.line + ', column ' + w.col + ')' + (hint ? '; ' + hint : '')); e.clariAt = at; return e; }
+  function notYet(src, at, what, hint) { return synErr(src, at, 'ClariScript does not read ' + what + ' yet', hint); }   // where it was met, then what will do
+
+  function lex(src, from, to) {
+    var toks = [], i = from, nl = false, tok, s, c, ch;
+    function regexAllowed() {                         // a / starts a regular expression where a value cannot stand before it
+      var q = toks[toks.length - 1]; if (!q) return true;
+      if (q.t === 'num' || q.t === 'str' || q.t === 'tpl' || q.t === 'rx' || q.t === 'name') return false;
+      if (q.t === 'kw') return !(q.v === 'this' || q.v === 'null' || q.v === 'true' || q.v === 'false' || q.v === 'super');
+      return !(q.v === ')' || q.v === ']' || q.v === '}' || q.v === '++' || q.v === '--');
+    }
+    function esc() {                                  // just past a backslash: the character it stands for
+      var e = src[i++], h, cp, j;
+      switch (e) {
+        case 'n': return '\n'; case 't': return '\t'; case 'r': return '\r'; case 'b': return '\b'; case 'f': return '\f'; case 'v': return '\v';
+        case '0': if (/[0-9]/.test(src[i] || '')) throw synErr(src, i - 2, 'an old octal escape'); return '\0';
+        case 'x': h = src.substr(i, 2); if (!/^[0-9a-fA-F]{2}$/.test(h)) throw synErr(src, i - 2, 'a \\x escape that does not read'); i += 2; return String.fromCharCode(parseInt(h, 16));
+        case 'u':
+          if (src[i] === '{') { j = src.indexOf('}', i); h = j < 0 ? '' : src.slice(i + 1, j); if (!/^[0-9a-fA-F]{1,6}$/.test(h) || (cp = parseInt(h, 16)) > 0x10FFFF) throw synErr(src, i - 2, 'a \\u{} escape that does not read'); i = j + 1; return String.fromCodePoint(cp); }
+          h = src.substr(i, 4); if (!/^[0-9a-fA-F]{4}$/.test(h)) throw synErr(src, i - 2, 'a \\u escape that does not read'); i += 4; return String.fromCharCode(parseInt(h, 16));
+        case '\r': if (src[i] === '\n') i++; return '';
+        case '\n': case '\u2028': case '\u2029': return '';
+        case undefined: throw synErr(src, i - 1, 'the text ends in a backslash');
+        default: if (/[1-9]/.test(e)) throw synErr(src, i - 2, 'an old octal escape'); return e;
+      }
+    }
+    function closeBrace(a) {                          // the } that closes a ${ opened just before a, past strings, templates and comments inside
+      var d = 0, k = a, q, e2;
+      while (k < to) {
+        q = src[k];
+        if (q === '{') d++;
+        else if (q === '}') { if (!d) return k; d--; }
+        else if (q === '"' || q === "'") { k++; while (k < to && src[k] !== q) { if (src[k] === '\\') k++; k++; } }
+        else if (q === '`') { k++; while (k < to && src[k] !== '`') { if (src[k] === '\\') k++; else if (src[k] === '$' && src[k + 1] === '{') k = closeBrace(k + 2); k++; } }
+        else if (q === '/' && src[k + 1] === '/') { while (k < to && !isNL(src.charCodeAt(k))) k++; continue; }
+        else if (q === '/' && src[k + 1] === '*') { e2 = src.indexOf('*/', k + 2); if (e2 < 0) break; k = e2 + 2; continue; }
+        k++;
+      }
+      throw synErr(src, a - 2, 'a ${ in a template string is not closed');
+    }
+    function template() {                             // `...${ e }...`: its strings, cooked, and the place of each ${ } in the text
+      var quasis = [], exprs = [], cur = '', a, b;
+      i++;
+      for (;;) {
+        if (i >= to) throw synErr(src, s, 'a template string is not closed');
+        ch = src[i];
+        if (ch === '`') { i++; quasis.push(cur); return { t: 'tpl', quasis: quasis, exprs: exprs }; }
+        if (ch === '\\') { i++; cur += esc(); continue; }
+        if (ch === '$' && src[i + 1] === '{') { quasis.push(cur); cur = ''; a = i + 2; b = closeBrace(a); exprs.push([a, b]); i = b + 1; continue; }
+        if (ch === '\r') { cur += '\n'; i += src[i + 1] === '\n' ? 2 : 1; continue; }
+        cur += ch; i++;
+      }
+    }
+    function regex() {
+      var a = ++i, inClass = false, body, f0, flags;
+      for (;;) {
+        if (i >= to || isNL(src.charCodeAt(i))) throw synErr(src, s, 'a regular expression is not closed');
+        ch = src[i];
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === '[') inClass = true; else if (ch === ']') inClass = false; else if (ch === '/' && !inClass) break;
+        i++;
+      }
+      body = src.slice(a, i); i++; f0 = i;
+      while (i < to && ID1.test(src[i])) i++;
+      flags = src.slice(f0, i);
+      try { new RegExp(body, flags); } catch (e) { throw synErr(src, s, 'a regular expression the page cannot read: ' + e.message); }
+      return { t: 'rx', body: body, flags: flags };
+    }
+    while (i < to) {
+      c = src.charCodeAt(i); ch = src[i];
+      if (isNL(c)) { nl = true; i++; continue; }
+      if (c === 32 || c === 9 || c === 11 || c === 12 || c === 0xA0 || c === 0xFEFF || (c > 127 && /\s/.test(ch))) { i++; continue; }
+      if (ch === '/' && src[i + 1] === '/') { while (i < to && !isNL(src.charCodeAt(i))) i++; continue; }
+      if (ch === '/' && src[i + 1] === '*') { var ce = src.indexOf('*/', i + 2); if (ce < 0 || ce + 2 > to) throw synErr(src, i, 'a comment is not closed'); if (/[\n\r\u2028\u2029]/.test(src.slice(i, ce))) nl = true; i = ce + 2; continue; }
+      s = i;
+      var cs = String.fromCodePoint(src.codePointAt(i));
+      if (ID0.test(cs) || (ch === '\\' && src[i + 1] === 'u')) {
+        var w = '';
+        while (i < to) {
+          cs = String.fromCodePoint(src.codePointAt(i));
+          if (ID1.test(cs)) { w += cs; i += cs.length; }
+          else if (src[i] === '\\' && src[i + 1] === 'u') { i++; w += esc(); }
+          else break;
+        }
+        tok = { t: hasOwn.call(KW, w) ? 'kw' : 'name', v: w };
+      } else if ((c >= 48 && c <= 57) || (ch === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+        var text, val;
+        if (ch === '0' && /[xXoObB]/.test(src[i + 1] || '')) {
+          var base = { x: 16, o: 8, b: 2 }[src[i + 1].toLowerCase()], m0 = i;
+          i += 2; while (i < to && /[0-9a-fA-F_]/.test(src[i])) i++;
+          text = src.slice(m0, i).replace(/_/g, '');
+          if (src[i] === 'n') { i++; val = BigInt(text); }
+          else { val = parseInt(text.slice(2), base); if (isNaN(val) || !new RegExp('^[' + '0123456789abcdef'.slice(0, base) + ']+$', 'i').test(text.slice(2))) throw synErr(src, s, 'a number that does not read'); }
+        } else {
+          NUM.lastIndex = i; text = NUM.exec(src)[0]; i += text.length;
+          if (src[i] === 'n' && /^\d[\d_]*$/.test(text)) { i++; val = BigInt(text.replace(/_/g, '')); }
+          else val = Number(text.replace(/_/g, ''));
+        }
+        if (i < to && ID0.test(String.fromCodePoint(src.codePointAt(i)))) throw synErr(src, i, 'a name begins right after a number');
+        tok = { t: 'num', v: val };
+      } else if (ch === '"' || ch === "'") {
+        var qt = ch, str = ''; i++;
+        for (;;) {
+          if (i >= to || src[i] === '\n' || src[i] === '\r') throw synErr(src, s, 'a string is not closed');
+          ch = src[i];
+          if (ch === qt) { i++; break; }
+          if (ch === '\\') { i++; str += esc(); continue; }
+          str += ch; i++;
+        }
+        tok = { t: 'str', v: str };
+      } else if (ch === '`') tok = template();
+      else if (ch === '/' && regexAllowed()) tok = regex();
+      else {
+        var pv = null, k2;
+        for (k2 = 0; k2 < PUNCS.length; k2++) if (src.startsWith(PUNCS[k2], i)) { pv = PUNCS[k2]; break; }
+        if (pv === '?.' && /[0-9]/.test(src[i + 2] || '')) pv = '?';      // a ?.5 : b is a question, not a chain
+        if (!pv) throw synErr(src, i, 'a character ClariScript does not know: ' + JSON.stringify(ch));
+        i += pv.length; tok = { t: 'p', v: pv };
+      }
+      tok.s = s; tok.e = i; tok.nl = nl; nl = false; toks.push(tok);
+    }
+    toks.push({ t: 'eof', v: '', s: to, e: to, nl: nl });
+    return toks;
+  }
+
+  // ================= 2 THE TREE =================
+  // Statements: Var FnDecl Return If For ForIn ForOf While DoWhile Break Continue Throw Try Switch Block Expr Empty Label.
+  // Expressions: Lit Rx Tpl Id This Arr Obj Fn Arrow Unary Update Bin Logic Cond Assign Seq Call New Member Chain Spread.
+  // Patterns: ArrPat ObjPat Default Rest. Every node knows where it stands in the text (start, end).
+  var ASSIGN = { '=': 1, '+=': 1, '-=': 1, '*=': 1, '/=': 1, '%=': 1, '**=': 1, '<<=': 1, '>>=': 1, '>>>=': 1, '&=': 1, '|=': 1, '^=': 1, '&&=': 1, '||=': 1, '??=': 1 };
+  var PREC = { '??': 1, '||': 2, '&&': 3, '|': 4, '^': 5, '&': 6, '==': 7, '!=': 7, '===': 7, '!==': 7, '<': 8, '>': 8, '<=': 8, '>=': 8,
+    'instanceof': 8, 'in': 8, '<<': 9, '>>': 9, '>>>': 9, '+': 10, '-': 10, '*': 11, '/': 11, '%': 11, '**': 12 };
+
+  function makeParser(src, from, to) {
+    var T = lex(src, from, to), p = 0;
+    function at(v) { var t = T[p]; return (t.t === 'p' || t.t === 'kw') && t.v === v; }
+    function atName(v) { var t = T[p]; return t.t === 'name' && t.v === v; }
+    function eat(v) { if (at(v)) { p++; return true; } return false; }
+    function next() { return T[p++]; }
+    function show(t) { return t.t === 'str' ? 'a string' : t.t === 'num' ? 'the number ' + String(t.v) : t.t === 'tpl' ? 'a template string' : t.t === 'rx' ? 'a regular expression' : "'" + src.slice(t.s, t.e) + "'"; }
+    function fail(t, msg) { throw synErr(src, t.s, msg || (t.t === 'eof' ? 'the text ends too soon' : 'unexpected ' + show(t))); }
+    function expect(v) { var t = T[p]; if (!eat(v)) fail(t, t.t === 'eof' ? "the text ends where '" + v + "' was wanted" : "'" + v + "' was wanted, not " + show(t)); }
+    function node(type, s, o) { o.type = type; o.start = s; o.end = p > 0 ? T[p - 1].e : s; return o; }
+    function idNode(t) { return { type: 'Id', name: t.v, start: t.s, end: t.e }; }
+    function guardKw(t) {                              // what is not read yet, named plainly
+      switch (t.v) {
+        case 'class': throw notYet(src, t.s, 'class', 'a function and its prototype will do');
+        case 'await': throw notYet(src, t.s, 'await', 'use .then(function (x) { ... }); the console shows what a promise resolves to');
+        case 'yield': throw notYet(src, t.s, 'generators');
+        case 'import': case 'export': throw notYet(src, t.s, t.v);
+        case 'with': throw notYet(src, t.s, 'with');
+        case 'super': throw notYet(src, t.s, 'super');
+        case 'enum': case 'extends': throw notYet(src, t.s, t.v);
+      }
+    }
+    function semi() { if (eat(';')) return; var t = T[p]; if ((t.t === 'p' && t.v === '}') || t.t === 'eof' || t.nl) return; fail(t, "';' was wanted, not " + show(t)); }
+    function addLabel(n, l) { n.labels = (n.labels || []).concat([l]); if (n.type === 'Label') addLabel(n.body, l); }
+    function nameFn(fn, target) { if (fn && (fn.type === 'Fn' || fn.type === 'Arrow') && !fn.id && target && target.type === 'Id') fn.inferName = target.name; }
+
+    function program() { var body = []; while (T[p].t !== 'eof') body.push(statement()); return { type: 'Program', body: body, start: from, end: to }; }
+    function expressionOnly() { var e = expression(); if (T[p].t !== 'eof') fail(T[p]); return e; }
+
+    function statement() {
+      var t = T[p], s = t.s, d, e;
+      if (t.t === 'p') {
+        if (t.v === '{') return block();
+        if (t.v === ';') { p++; return node('Empty', s, {}); }
+      }
+      if (t.t === 'kw') {
+        switch (t.v) {
+          case 'var': case 'let': case 'const': p++; d = decls(t.v, false); semi(); d.start = s; d.end = T[p - 1].e; return d;
+          case 'function': return fnNode(true);
+          case 'if': { p++; expect('('); var test = expression(); expect(')'); var cons = statement(), alt = eat('else') ? statement() : null; return node('If', s, { test: test, cons: cons, alt: alt }); }
+          case 'for': return forStatement();
+          case 'while': { p++; expect('('); var wt = expression(); expect(')'); var wb = statement(); return node('While', s, { test: wt, body: wb }); }
+          case 'do': { p++; var db = statement(); expect('while'); expect('('); var dt = expression(); expect(')'); eat(';'); return node('DoWhile', s, { test: dt, body: db }); }
+          case 'return': { p++; var arg = null; if (!at(';') && !at('}') && T[p].t !== 'eof' && !T[p].nl) arg = expression(); semi(); return node('Return', s, { arg: arg }); }
+          case 'break': case 'continue': { p++; var lab = null; if (T[p].t === 'name' && !T[p].nl) lab = next().v; semi(); return node(t.v === 'break' ? 'Break' : 'Continue', s, { label: lab }); }
+          case 'throw': { p++; if (T[p].nl) fail(T[p], 'a line may not end right after throw'); var ta = expression(); semi(); return node('Throw', s, { arg: ta }); }
+          case 'try': return tryStatement();
+          case 'switch': return switchStatement();
+          case 'debugger': p++; semi(); return node('Empty', s, {});
+          default: guardKw(t);
+        }
+      }
+      if (t.t === 'name') {
+        if (t.v === 'async' && T[p + 1].t === 'kw' && T[p + 1].v === 'function' && !T[p + 1].nl) throw notYet(src, s, 'async functions', 'use .then(function (x) { ... })');
+        if (T[p + 1].t === 'p' && T[p + 1].v === ':') { p += 2; var body = statement(); addLabel(body, t.v); return node('Label', s, { label: t.v, body: body }); }
+      }
+      e = expression(); semi();
+      return node('Expr', s, { expr: e });
+    }
+    function block() { var s = T[p].s; expect('{'); var body = []; while (!at('}')) { if (T[p].t === 'eof') fail(T[p], "the text ends where '}' was wanted"); body.push(statement()); } p++; return node('Block', s, { body: body }); }
+    function decls(kind, inFor) {
+      var list = [];
+      do {
+        var target = binding(), init = null;
+        if (eat('=')) { init = assign(inFor); nameFn(init, target); }
+        else if (!inFor) { if (kind === 'const') fail(T[p], 'a const needs a value'); if (target.type !== 'Id') fail(T[p], 'a pattern needs a value'); }
+        list.push({ target: target, init: init });
+      } while (eat(','));
+      return { type: 'Var', kind: kind, decls: list };
+    }
+    function binding() {
+      var t = T[p], s = t.s, els, props;
+      if (t.t === 'name') { p++; return idNode(t); }
+      if (at('[')) {
+        p++; els = [];
+        while (!at(']')) {
+          if (at(',')) { p++; els.push(null); continue; }
+          if (eat('...')) { var rs = T[p - 1].s; els.push(node('Rest', rs, { arg: binding() })); if (!at(']')) fail(T[p], 'the rest must come last'); break; }
+          els.push(withDefault(binding()));
+          if (!at(']')) expect(',');
+        }
+        expect(']'); return node('ArrPat', s, { els: els });
+      }
+      if (at('{')) {
+        p++; props = [];
+        while (!at('}')) {
+          if (eat('...')) { props.push({ rest: binding() }); if (!at('}')) fail(T[p], 'the rest must come last'); break; }
+          var kt = T[p], key, computed = false, value;
+          if (eat('[')) { key = assign(); expect(']'); computed = true; }
+          else if (kt.t === 'name' || kt.t === 'kw' || kt.t === 'str') { p++; key = kt.v; }
+          else if (kt.t === 'num') { p++; key = String(kt.v); }
+          else fail(kt);
+          if (eat(':')) value = withDefault(binding());
+          else { if (computed || kt.t !== 'name') fail(T[p], "':' was wanted"); value = withDefault(idNode(kt)); }
+          props.push({ key: key, computed: computed, value: value });
+          if (!at('}')) expect(',');
+        }
+        expect('}'); return node('ObjPat', s, { props: props });
+      }
+      if (t.t === 'kw') { guardKw(t); fail(t, "'" + t.v + "' is a reserved word, not a name"); }
+      fail(t);
+    }
+    function withDefault(target) { if (at('=')) { p++; var d = assign(); nameFn(d, target); return node('Default', target.start, { target: target, value: d }); } return target; }
+    function paramList() {
+      expect('('); var ps = [];
+      while (!at(')')) {
+        if (eat('...')) { var rs = T[p - 1].s; ps.push(node('Rest', rs, { arg: binding() })); if (!at(')')) fail(T[p], 'the rest must come last'); break; }
+        ps.push(withDefault(binding()));
+        if (!at(')')) expect(',');
+      }
+      p++; return ps;
+    }
+    function fnNode(decl) {
+      var s = T[p].s, id = null; p++;
+      if (at('*')) throw notYet(src, T[p].s, 'generators');
+      if (T[p].t === 'name') id = idNode(next());
+      else if (decl) fail(T[p], 'a function declared here needs a name');
+      var params = paramList(), body = block();
+      return node(decl ? 'FnDecl' : 'Fn', s, { id: id, params: params, body: body });
+    }
+    function forStatement() {
+      var s = T[p].s, init = null, t, d, e, isOf, right, body;
+      p++;
+      if (at('await')) throw notYet(src, T[p].s, 'for await');
+      expect('(');
+      t = T[p];
+      if (!at(';')) {
+        if (t.t === 'kw' && (t.v === 'var' || t.v === 'let' || t.v === 'const')) {
+          p++; d = decls(t.v, true); d.start = t.s; d.end = T[p - 1].e;
+          if ((atName('of') || at('in')) && d.decls.length === 1 && !d.decls[0].init) {
+            isOf = atName('of'); p++; right = isOf ? assign() : expression(); expect(')'); body = statement();
+            return node(isOf ? 'ForOf' : 'ForIn', s, { left: d, right: right, body: body });
+          }
+          init = d;
+        } else {
+          e = expression(true);
+          if (atName('of') || at('in')) {
+            if (e.type !== 'Id' && e.type !== 'Member') throw notYet(src, e.start, 'destructuring by assignment', 'declare it: for (var [a, b] of ...)');
+            isOf = atName('of'); p++; right = isOf ? assign() : expression(); expect(')'); body = statement();
+            return node(isOf ? 'ForOf' : 'ForIn', s, { left: e, right: right, body: body });
+          }
+          init = e;
+        }
+      }
+      expect(';');
+      var test = at(';') ? null : expression(); expect(';');
+      var update = at(')') ? null : expression(); expect(')');
+      body = statement();
+      return node('For', s, { init: init, test: test, update: update, body: body });
+    }
+    function tryStatement() {
+      var s = T[p].s, blk, param = null, handler = null, fin = null; p++;
+      blk = block();
+      if (eat('catch')) { if (eat('(')) { param = binding(); expect(')'); } handler = block(); }
+      if (eat('finally')) fin = block();
+      if (!handler && !fin) fail(T[p], 'a try needs a catch or a finally');
+      return node('Try', s, { block: blk, param: param, handler: handler, fin: fin });
+    }
+    function switchStatement() {
+      var s = T[p].s, cases = [], seen = false, disc; p++;
+      expect('('); disc = expression(); expect(')'); expect('{');
+      while (!at('}')) {
+        var test = null, cons = [];
+        if (eat('case')) test = expression();
+        else { expect('default'); if (seen) fail(T[p - 1], 'a second default'); seen = true; }
+        expect(':');
+        while (!at('case') && !at('default') && !at('}')) { if (T[p].t === 'eof') fail(T[p]); cons.push(statement()); }
+        cases.push({ test: test, cons: cons });
+      }
+      p++; return node('Switch', s, { disc: disc, cases: cases });
+    }
+
+    function expression(noIn) {
+      var s = T[p].s, e = assign(noIn), list;
+      if (!at(',')) return e;
+      list = [e]; while (eat(',')) list.push(assign(noIn));
+      return node('Seq', s, { list: list });
+    }
+    function arrowAhead(k) {                          // at a '(': does a '=>' follow its own ')'?
+      var d = 0, t;
+      for (; k < T.length; k++) {
+        t = T[k];
+        if (t.t === 'eof') return false;
+        if (t.t !== 'p') continue;
+        if (t.v === '(' || t.v === '[' || t.v === '{') d++;
+        else if (t.v === ')' || t.v === ']' || t.v === '}') { d--; if (!d) return T[k + 1].t === 'p' && T[k + 1].v === '=>' && !T[k + 1].nl; }
+      }
+      return false;
+    }
+    function assign(noIn) {
+      var t = T[p], s = t.s, left, op, right, n1;
+      if (t.t === 'name') {
+        n1 = T[p + 1];
+        if (t.v === 'async' && !n1.nl && ((n1.t === 'kw' && n1.v === 'function') || (n1.t === 'name' && T[p + 2].t === 'p' && T[p + 2].v === '=>') || (n1.t === 'p' && n1.v === '(' && arrowAhead(p + 1))))
+          throw notYet(src, s, 'async functions', 'use .then(function (x) { ... })');
+        if (n1.t === 'p' && n1.v === '=>' && !n1.nl) { p += 2; return arrowRest(s, [idNode(t)], noIn); }
+      }
+      if (t.t === 'p' && t.v === '(' && arrowAhead(p)) { var ps = paramList(); expect('=>'); return arrowRest(s, ps, noIn); }
+      left = cond(noIn); op = T[p];
+      if (op.t === 'p' && hasOwn.call(ASSIGN, op.v)) {
+        if (left.type !== 'Id' && left.type !== 'Member') {
+          if (left.type === 'Arr' || left.type === 'Obj') throw notYet(src, left.start, 'destructuring by assignment', 'declare it: var [a, b] = ...');
+          fail(op, 'the left side of ' + op.v + ' cannot be given a value');
+        }
+        p++; right = assign(noIn); if (op.v === '=') nameFn(right, left);
+        return node('Assign', s, { op: op.v, left: left, right: right });
+      }
+      return left;
+    }
+    function arrowRest(s, params, noIn) {
+      var body, expr = false;
+      if (at('{')) body = block(); else { body = assign(noIn); expr = true; }
+      return node('Arrow', s, { id: null, params: params, body: body, expr: expr, arrow: true });
+    }
+    function cond(noIn) {
+      var s = T[p].s, test = binary(0, noIn), cons, alt;
+      if (!eat('?')) return test;
+      cons = assign(false); expect(':'); alt = assign(noIn);
+      return node('Cond', s, { test: test, cons: cons, alt: alt });
+    }
+    function binary(min, noIn) {
+      var s = T[p].s, left = unary(), t, op, pr, right;
+      for (;;) {
+        t = T[p]; op = t.v;
+        pr = (t.t === 'p' || t.t === 'kw') && hasOwn.call(PREC, op) ? PREC[op] : 0;
+        if (!pr || pr <= min || (noIn && op === 'in')) break;
+        p++;
+        right = binary(op === '**' ? pr - 1 : pr, noIn);
+        left = node(op === '&&' || op === '||' || op === '??' ? 'Logic' : 'Bin', s, { op: op, left: left, right: right });
+      }
+      return left;
+    }
+    function unary() {
+      var t = T[p], s = t.s, a;
+      if ((t.t === 'p' && (t.v === '!' || t.v === '~' || t.v === '+' || t.v === '-')) || (t.t === 'kw' && (t.v === 'typeof' || t.v === 'void' || t.v === 'delete'))) {
+        p++; a = unary(); return node('Unary', s, { op: t.v, arg: a });
+      }
+      if (t.t === 'p' && (t.v === '++' || t.v === '--')) { p++; a = unary(); isRef(a, t); return node('Update', s, { op: t.v, prefix: true, arg: a }); }
+      if (t.t === 'kw' && t.v === 'await') guardKw(t);
+      a = lhs(); t = T[p];
+      if (t.t === 'p' && (t.v === '++' || t.v === '--') && !t.nl) { p++; isRef(a, t); return node('Update', s, { op: t.v, prefix: false, arg: a }); }
+      return a;
+    }
+    function isRef(e, t) { if (e.type !== 'Id' && e.type !== 'Member') fail(t, t.v + ' needs a name or a property'); }
+    function prop() { var t = T[p]; if (t.t === 'name' || t.t === 'kw') { p++; return t.v; } if (t.t === 'p' && t.v === '#') throw notYet(src, t.s, 'private names'); fail(t); }
+    function lhs() {
+      var s = T[p].s, e, chain = false, t, k;
+      e = at('new') ? newExpr() : primary();
+      for (;;) {
+        t = T[p];
+        if (t.t === 'tpl') throw notYet(src, t.s, 'tagged templates');
+        if (t.t !== 'p') break;
+        if (t.v === '.') { p++; e = node('Member', s, { obj: e, prop: prop(), computed: false, optional: false }); }
+        else if (t.v === '?.') {
+          p++; chain = true;
+          if (at('(')) e = node('Call', s, { callee: e, args: args(), optional: true });
+          else if (eat('[')) { k = expression(); expect(']'); e = node('Member', s, { obj: e, prop: k, computed: true, optional: true }); }
+          else e = node('Member', s, { obj: e, prop: prop(), computed: false, optional: true });
+        }
+        else if (t.v === '[') { p++; k = expression(); expect(']'); e = node('Member', s, { obj: e, prop: k, computed: true, optional: false }); }
+        else if (t.v === '(') e = node('Call', s, { callee: e, args: args(), optional: false });
+        else break;
+      }
+      return chain ? node('Chain', s, { expr: e }) : e;
+    }
+    function newExpr() {
+      var s = T[p].s, callee, cs, k; p++;
+      if (at('.')) throw notYet(src, s, 'new.target');
+      cs = T[p].s;
+      callee = at('new') ? newExpr() : primary();
+      for (;;) {
+        if (at('.')) { p++; callee = node('Member', cs, { obj: callee, prop: prop(), computed: false, optional: false }); }
+        else if (at('[')) { p++; k = expression(); expect(']'); callee = node('Member', cs, { obj: callee, prop: k, computed: true, optional: false }); }
+        else break;
+      }
+      return node('New', s, { callee: callee, args: at('(') ? args() : [] });
+    }
+    function args() {
+      expect('('); var list = [];
+      while (!at(')')) {
+        if (eat('...')) { var ss = T[p - 1].s; list.push(node('Spread', ss, { arg: assign() })); }
+        else list.push(assign());
+        if (!at(')')) expect(',');
+      }
+      p++; return list;
+    }
+    function primary() {
+      var t = T[p], s = t.s, e;
+      switch (t.t) {
+        case 'num': case 'str': p++; return node('Lit', s, { value: t.v });
+        case 'rx': p++; return node('Rx', s, { body: t.body, flags: t.flags });
+        case 'tpl': p++; return node('Tpl', s, { quasis: t.quasis, exprs: t.exprs.map(function (r) { return makeParser(src, r[0], r[1]).expressionOnly(); }) });
+        case 'name': p++; return idNode(t);
+        case 'kw':
+          switch (t.v) {
+            case 'this': p++; return node('This', s, {});
+            case 'null': p++; return node('Lit', s, { value: null });
+            case 'true': p++; return node('Lit', s, { value: true });
+            case 'false': p++; return node('Lit', s, { value: false });
+            case 'function': return fnNode(false);
+          }
+          guardKw(t); fail(t);
+          break;
+        case 'p':
+          if (t.v === '(') { p++; e = expression(); expect(')'); return e; }
+          if (t.v === '[') return arrLit();
+          if (t.v === '{') return objLit();
+          if (t.v === '#') throw notYet(src, s, 'private names');
+          if (t.v === '@') throw notYet(src, s, 'decorators');
+      }
+      fail(t);
+    }
+    function arrLit() {
+      var s = T[p].s, els = []; p++;
+      while (!at(']')) {
+        if (at(',')) { p++; els.push(null); continue; }
+        if (eat('...')) { var ss = T[p - 1].s; els.push(node('Spread', ss, { arg: assign() })); }
+        else els.push(assign());
+        if (!at(']')) expect(',');
+      }
+      p++; return node('Arr', s, { els: els });
+    }
+    function objLit() {
+      var s = T[p].s, props = [], kt, key, computed, n1, fn, v; p++;
+      while (!at('}')) {
+        if (eat('...')) { props.push({ spread: assign() }); if (!at('}')) expect(','); continue; }
+        kt = T[p]; n1 = T[p + 1]; computed = false;
+        if (kt.t === 'name' && (kt.v === 'get' || kt.v === 'set' || kt.v === 'async') && !(n1.t === 'p' && /^(,|:|\(|\}|=)$/.test(n1.v)))
+          throw notYet(src, kt.s, kt.v === 'async' ? 'async methods' : 'getters and setters');
+        if (kt.t === 'p' && kt.v === '*') throw notYet(src, kt.s, 'generators');
+        if (eat('[')) { key = assign(); expect(']'); computed = true; }
+        else if (kt.t === 'name' || kt.t === 'kw' || kt.t === 'str') { p++; key = kt.v; }
+        else if (kt.t === 'num') { p++; key = String(kt.v); }
+        else fail(kt);
+        if (at('(')) { var ps = paramList(), body = block(); fn = node('Fn', kt.s, { id: null, params: ps, body: body, method: true }); if (!computed) fn.inferName = key; props.push({ key: key, computed: computed, value: fn }); }
+        else if (eat(':')) { v = assign(); if (!computed) nameFn(v, { type: 'Id', name: key }); props.push({ key: key, computed: computed, value: v }); }
+        else {
+          if (computed || kt.t !== 'name') fail(T[p], "':' was wanted");
+          if (at('=')) throw notYet(src, T[p].s, 'destructuring by assignment');
+          props.push({ key: key, computed: false, value: idNode(kt) });
+        }
+        if (!at('}')) expect(',');
+      }
+      p++; return node('Obj', s, { props: props });
+    }
+    return { program: program, expressionOnly: expressionOnly };
+  }
+  function parse(src) { return makeParser(src, 0, src.length).program(); }
+
+  // ================= 3 THE VALUES =================
+  var SHORT = {}, BRK = 'break', CNT = 'continue', RET = 'return';
+  var GLOBAL = { glob: true, fn: true, hasThis: true, thisV: root, up: null };
+  var clock = { depth: 0, t0: 0, n: 0, at: 0, src: '' };
+  function tick() {
+    if ((++clock.n & 4095) === 0 && Date.now() - clock.t0 > LIMIT) {
+      var e = new Error('ClariScript stopped this run: it went on for more than ' + (LIMIT / 1000) + ' seconds'); e.name = 'ClariScriptStop'; e.clariStop = true; throw e;
+    }
+  }
+  function enter() { if (!clock.depth) { clock.t0 = Date.now(); clock.n = 0; } clock.depth++; }
+  function scope(up, fn) { return { v: Object.create(null), k: Object.create(null), up: up, fn: !!fn }; }
+  function lookup(sc, name) {
+    for (var s = sc; s; s = s.up) {
+      if (s.glob) { if (name in root) return root[name]; break; }
+      if (name in s.v) return s.v[name];
+    }
+    throw new ReferenceError(name + ' is not defined');
+  }
+  function has(sc, name) { for (var s = sc; s; s = s.up) { if (s.glob) return name in root; if (name in s.v) return true; } return false; }
+  function setVar(sc, name, val) {
+    for (var s = sc; s; s = s.up) {
+      if (s.glob) { root[name] = val; return; }                  // as a page's own script does: a name never declared becomes the page's
+      if (name in s.v) { if (s.k[name]) throw new TypeError('Assignment to constant variable.'); s.v[name] = val; return; }
+    }
+  }
+  function varScope(sc) { for (var s = sc; s; s = s.up) if (s.fn) return s; return GLOBAL; }
+  function declare(sc, name, val, kind) {
+    if (kind === 'var') { var vs = varScope(sc); if (vs.glob) root[name] = val; else vs.v[name] = val; return; }
+    sc.v[name] = val; if (kind === 'const') sc.k[name] = true; else delete sc.k[name];
+  }
+  function thisOf(sc) { for (var s = sc; s; s = s.up) if (s.hasThis) return s.thisV; return root; }
+  function describe(n, src) { var t = src.slice(n.start, n.end).replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 57) + '...' : t; }
+  function names(t, out) {
+    if (!t) return;
+    switch (t.type) {
+      case 'Id': out.push(t.name); break;
+      case 'Default': names(t.target, out); break;
+      case 'Rest': names(t.arg, out); break;
+      case 'ArrPat': t.els.forEach(function (e) { names(e, out); }); break;
+      case 'ObjPat': t.props.forEach(function (pr) { names(pr.rest || pr.value, out); }); break;
+    }
+  }
+  function hoistOf(n, body) {                         // the var names and the function declarations of a body, inner blocks included, inner functions not
+    if (n.hoist) return n.hoist;
+    var vars = [], fns = [];
+    function walk(st) {
+      if (!st) return;
+      switch (st.type) {
+        case 'Var': if (st.kind === 'var') st.decls.forEach(function (d) { names(d.target, vars); }); break;
+        case 'FnDecl': fns.push(st); break;
+        case 'If': walk(st.cons); walk(st.alt); break;
+        case 'For': walk(st.init); walk(st.body); break;
+        case 'ForIn': case 'ForOf': walk(st.left); walk(st.body); break;
+        case 'While': case 'DoWhile': case 'Label': walk(st.body); break;
+        case 'Block': st.body.forEach(walk); break;
+        case 'Try': walk(st.block); walk(st.handler); walk(st.fin); break;
+        case 'Switch': st.cases.forEach(function (c) { c.cons.forEach(walk); }); break;
+      }
+    }
+    body.forEach(walk);
+    return (n.hoist = { vars: vars, fns: fns });
+  }
+  function arity(ps) { var k = 0; for (var i = 0; i < ps.length; i++) { if (ps[i].type === 'Default' || ps[i].type === 'Rest') break; k++; } return k; }
+  function makeFn(n, sc, src) {                       // a real function of the page's, which reads its own tree when called
+    var f = function () { return callFn(n, sc, this, arguments, f, src); };
+    var text = src.slice(n.start, n.end);
+    try { Object.defineProperty(f, 'name', { value: n.id ? n.id.name : n.inferName || '', configurable: true }); } catch (e) {}
+    try { Object.defineProperty(f, 'length', { value: arity(n.params), configurable: true }); } catch (e) {}
+    try { Object.defineProperty(f, 'toString', { value: function () { return text; }, configurable: true, writable: true }); } catch (e) {}
+    return f;
+  }
+  function callFn(n, closure, self, args, f, src) {
+    enter();
+    try {
+      var sc = scope(closure, true), ps = n.params, i, h, r, ctx;
+      if (!n.arrow) { sc.hasThis = true; sc.thisV = self == null ? root : self; sc.v.arguments = Array.prototype.slice.call(args); }
+      if (n.type === 'Fn' && n.id) { var own = scope(closure, false); own.v[n.id.name] = f; sc.up = own; }   // a named function expression knows its own name
+      for (i = 0; i < ps.length; i++) {
+        if (ps[i].type === 'Rest') { bind(ps[i].arg, Array.prototype.slice.call(args, i), sc, 'let', src); break; }
+        bind(ps[i], args[i], sc, 'let', src);
+      }
+      if (n.expr) return ev(n.body, sc, src);
+      h = hoistOf(n, n.body.body);
+      for (i = 0; i < h.vars.length; i++) if (!(h.vars[i] in sc.v)) sc.v[h.vars[i]] = undefined;
+      for (i = 0; i < h.fns.length; i++) sc.v[h.fns[i].id.name] = makeFn(h.fns[i], sc, src);
+      ctx = { last: undefined };
+      r = run(n.body.body, sc, src, ctx);
+      return r && r.s === RET ? r.v : undefined;
+    } finally { clock.depth--; }
+  }
+  function run(list, sc, src, ctx) { for (var i = 0; i < list.length; i++) { var r = ex(list[i], sc, src, ctx); if (r) return r; } }
+  function mine(r, n) { return !r.label || (n.labels && n.labels.indexOf(r.label) >= 0); }
+  function ex(n, sc, src, ctx) {
+    var r;
+    clock.at = n.start;
+    switch (n.type) {
+      case 'Expr': ctx.last = ev(n.expr, sc, src); return;
+      case 'Var': varDecl(n, sc, src); return;
+      case 'FnDecl': case 'Empty': return;
+      case 'Block': return run(n.body, scope(sc, false), src, ctx);
+      case 'If': return ev(n.test, sc, src) ? ex(n.cons, sc, src, ctx) : n.alt ? ex(n.alt, sc, src, ctx) : undefined;
+      case 'Return': return { s: RET, v: n.arg ? ev(n.arg, sc, src) : undefined };
+      case 'Break': return { s: BRK, label: n.label };
+      case 'Continue': return { s: CNT, label: n.label };
+      case 'Throw': throw ev(n.arg, sc, src);
+      case 'Label': r = ex(n.body, sc, src, ctx); if (r && r.s === BRK && r.label === n.label) return; return r;
+      case 'While':
+        for (;;) { tick(); if (!ev(n.test, sc, src)) return; r = ex(n.body, sc, src, ctx); if (r) { if (r.s === BRK && mine(r, n)) return; if (!(r.s === CNT && mine(r, n))) return r; } }
+      case 'DoWhile':
+        for (;;) { tick(); r = ex(n.body, sc, src, ctx); if (r) { if (r.s === BRK && mine(r, n)) return; if (!(r.s === CNT && mine(r, n))) return r; } if (!ev(n.test, sc, src)) return; }
+      case 'For': return forLoop(n, sc, src, ctx);
+      case 'ForIn': case 'ForOf': return eachLoop(n, sc, src, ctx);
+      case 'Try': return tryStmt(n, sc, src, ctx);
+      case 'Switch': return switchStmt(n, sc, src, ctx);
+    }
+    throw new SyntaxError('ClariScript cannot run a ' + n.type);
+  }
+  function varDecl(n, sc, src) {
+    for (var i = 0; i < n.decls.length; i++) {
+      var d = n.decls[i];
+      if (!d.init) { if (n.kind !== 'var') bind(d.target, undefined, sc, n.kind, src); continue; }   // var x; leaves x as it was; let x; is undefined
+      bind(d.target, ev(d.init, sc, src), sc, n.kind, src);
+    }
+  }
+  function copyScope(old, up) { var s = scope(up, false), k; for (k in old.v) { s.v[k] = old.v[k]; if (old.k[k]) s.k[k] = true; } return s; }
+  function forLoop(n, sc, src, ctx) {
+    var ls = scope(sc, false), per = n.init && n.init.type === 'Var' && n.init.kind !== 'var', r;
+    if (n.init) { if (n.init.type === 'Var') varDecl(n.init, ls, src); else ev(n.init, ls, src); }
+    if (per) ls = copyScope(ls, sc);                  // let in a for: each turn its own binding, as closures made in it expect
+    for (;;) {
+      tick();
+      if (n.test && !ev(n.test, ls, src)) return;
+      r = ex(n.body, ls, src, ctx);
+      if (r) { if (r.s === BRK && mine(r, n)) return; if (!(r.s === CNT && mine(r, n))) return r; }
+      if (per) ls = copyScope(ls, sc);
+      if (n.update) ev(n.update, ls, src);
+    }
+  }
+  function iterOf(v, n, src) {
+    if (v == null || typeof v[Symbol.iterator] !== 'function') throw new TypeError(describe(n, src) + ' is not iterable');
+    return v[Symbol.iterator]();
+  }
+  function spreadOf(v, n, src) { if (Array.isArray(v)) return v; var it = iterOf(v, n, src), out = [], st; while (!(st = it.next()).done) out.push(st.value); return out; }
+  function closeIter(it) { if (it && typeof it['return'] === 'function') try { it['return'](); } catch (e) {} }
+  function eachLoop(n, sc, src, ctx) {
+    var obj = ev(n.right, sc, src), items = null, it = null, i = 0, k, st, val, ls, r;
+    if (n.type === 'ForIn') { items = []; if (obj != null) for (k in obj) items.push(k); }
+    else it = iterOf(obj, n.right, src);
+    try {
+      for (;;) {
+        tick();
+        if (it) { st = it.next(); if (st.done) return; val = st.value; }
+        else { if (i >= items.length) return; val = items[i++]; }
+        ls = sc;
+        if (n.left.type === 'Var') { if (n.left.kind !== 'var') ls = scope(sc, false); bind(n.left.decls[0].target, val, ls, n.left.kind, src); }
+        else assignTo(n.left, val, sc, src);
+        r = ex(n.body, ls, src, ctx);
+        if (r) { if (r.s === BRK && mine(r, n)) { closeIter(it); return; } if (!(r.s === CNT && mine(r, n))) { closeIter(it); return r; } }
+      }
+    } catch (e) { closeIter(it); throw e; }
+  }
+  function tryStmt(n, sc, src, ctx) {
+    var r, thrown = false, err, cs, f;
+    try { r = run(n.block.body, scope(sc, false), src, ctx); }
+    catch (e) {
+      if (!n.handler || (e && e.clariStop)) { thrown = true; err = e; }       // the ten-second stop is not his to catch
+      else {
+        try { cs = scope(sc, false); if (n.param) bind(n.param, e, cs, 'let', src); r = run(n.handler.body, cs, src, ctx); }
+        catch (e2) { thrown = true; err = e2; r = undefined; }
+      }
+    }
+    if (n.fin) { f = run(n.fin.body, scope(sc, false), src, ctx); if (f) return f; }
+    if (thrown) throw err;
+    return r;
+  }
+  function switchStmt(n, sc, src, ctx) {
+    var d = ev(n.disc, sc, src), bs = scope(sc, false), i, start = -1, r;
+    for (i = 0; i < n.cases.length; i++) if (n.cases[i].test && ev(n.cases[i].test, bs, src) === d) { start = i; break; }
+    if (start < 0) for (i = 0; i < n.cases.length; i++) if (!n.cases[i].test) { start = i; break; }
+    if (start < 0) return;
+    for (i = start; i < n.cases.length; i++) { r = run(n.cases[i].cons, bs, src, ctx); if (r) { if (r.s === BRK && !r.label) return; return r; } }
+  }
+  function bind(t, val, sc, kind, src) {
+    var arr, i, e, used, rest;
+    switch (t.type) {
+      case 'Id': declare(sc, t.name, val, kind); return;
+      case 'Default': bind(t.target, val === undefined ? ev(t.value, sc, src) : val, sc, kind, src); return;
+      case 'ArrPat':
+        arr = spreadOf(val, t, src);
+        for (i = 0; i < t.els.length; i++) { e = t.els[i]; if (!e) continue; if (e.type === 'Rest') { bind(e.arg, arr.slice(i), sc, kind, src); break; } bind(e, arr[i], sc, kind, src); }
+        return;
+      case 'ObjPat':
+        if (val == null) throw new TypeError("Cannot destructure '" + val + "' as it is " + (val === null ? 'null' : 'undefined') + '.');
+        used = [];
+        t.props.forEach(function (pr) {
+          if (pr.rest) { rest = {}; Object.keys(Object(val)).forEach(function (k) { if (used.indexOf(k) < 0) rest[k] = val[k]; }); bind(pr.rest, rest, sc, kind, src); return; }
+          var key = pr.computed ? ev(pr.key, sc, src) : pr.key; used.push(typeof key === 'symbol' ? key : String(key));
+          bind(pr.value, val[key], sc, kind, src);
+        });
+        return;
+    }
+    throw new SyntaxError('ClariScript cannot bind a ' + t.type);
+  }
+  function assignTo(t, val, sc, src) {
+    if (t.type === 'Id') { setVar(sc, t.name, val); return val; }
+    var o = ev(t.obj, sc, src), k = t.computed ? ev(t.prop, sc, src) : t.prop;
+    if (o == null) throw new TypeError('Cannot set properties of ' + o + " (setting '" + String(k) + "')");
+    o[k] = val; return val;
+  }
+  function ev(n, sc, src) {
+    var v, i, out;
+    switch (n.type) {
+      case 'Lit': return n.value;
+      case 'Id': return lookup(sc, n.name);
+      case 'This': return thisOf(sc);
+      case 'Rx': return new RegExp(n.body, n.flags);
+      case 'Tpl': out = n.quasis[0]; for (i = 0; i < n.exprs.length; i++) { v = ev(n.exprs[i], sc, src); if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string'); out += String(v) + n.quasis[i + 1]; } return out;
+      case 'Arr': return arrOf(n, sc, src);
+      case 'Obj': return objOf(n, sc, src);
+      case 'Fn': case 'Arrow': return makeFn(n, sc, src);
+      case 'Unary': return unaryOf(n, sc, src);
+      case 'Update': return updateOf(n, sc, src);
+      case 'Bin': v = ev(n.left, sc, src); return binOf(n.op, v, ev(n.right, sc, src));
+      case 'Logic': v = ev(n.left, sc, src); if (n.op === '&&') return v ? ev(n.right, sc, src) : v; if (n.op === '||') return v ? v : ev(n.right, sc, src); return v == null ? ev(n.right, sc, src) : v;
+      case 'Cond': return ev(n.test, sc, src) ? ev(n.cons, sc, src) : ev(n.alt, sc, src);
+      case 'Assign': return assignOf(n, sc, src);
+      case 'Seq': for (i = 0; i < n.list.length; i++) v = ev(n.list[i], sc, src); return v;
+      case 'Member': return memberOf(n, sc, src);
+      case 'Call': return callOf(n, sc, src);
+      case 'New': return newOf(n, sc, src);
+      case 'Chain': v = ev(n.expr, sc, src); return v === SHORT ? undefined : v;
+    }
+    throw new SyntaxError('ClariScript cannot reckon a ' + n.type);
+  }
+  function arrOf(n, sc, src) {
+    var a = [], i, j, e, sp;
+    for (i = 0; i < n.els.length; i++) {
+      e = n.els[i];
+      if (!e) { a.length++; continue; }
+      if (e.type === 'Spread') { sp = spreadOf(ev(e.arg, sc, src), e.arg, src); for (j = 0; j < sp.length; j++) a.push(sp[j]); }
+      else a.push(ev(e, sc, src));
+    }
+    return a;
+  }
+  function objOf(n, sc, src) {
+    var o = {}, i, pr, k, val, sv;
+    for (i = 0; i < n.props.length; i++) {
+      pr = n.props[i];
+      if (pr.spread) { sv = ev(pr.spread, sc, src); if (sv != null) Object.assign(o, sv); continue; }
+      k = pr.computed ? ev(pr.key, sc, src) : pr.key;
+      if (typeof k !== 'symbol') k = String(k);
+      val = ev(pr.value, sc, src);
+      if (k === '__proto__' && !pr.computed) { if (val === null || typeof val === 'object' || typeof val === 'function') Object.setPrototypeOf(o, val); continue; }
+      Object.defineProperty(o, k, { value: val, writable: true, enumerable: true, configurable: true });
+    }
+    return o;
+  }
+  function unaryOf(n, sc, src) {
+    var a = n.arg, o, k, v;
+    if (n.op === 'typeof' && a.type === 'Id' && !has(sc, a.name)) return 'undefined';
+    if (n.op === 'delete') {
+      if (a.type === 'Member') {
+        o = ev(a.obj, sc, src); if (o === SHORT) return true;
+        k = a.computed ? ev(a.prop, sc, src) : a.prop;
+        if (o == null) throw new TypeError('Cannot convert undefined or null to object');
+        try { return delete o[k]; } catch (e) { return false; }
+      }
+      if (a.type === 'Id') { for (var s = sc; s; s = s.up) { if (s.glob) { try { return delete root[a.name]; } catch (e) { return false; } } if (a.name in s.v) return false; } return true; }
+      ev(a, sc, src); return true;
+    }
+    v = ev(a, sc, src);
+    switch (n.op) { case '!': return !v; case '-': return -v; case '+': return +v; case '~': return ~v; case 'typeof': return typeof v; case 'void': return undefined; }
+  }
+  function updateOf(n, sc, src) {
+    var a = n.arg, o, k, old, num, one, nv;
+    if (a.type === 'Id') old = lookup(sc, a.name);
+    else { o = ev(a.obj, sc, src); k = a.computed ? ev(a.prop, sc, src) : a.prop; if (o == null) throw new TypeError('Cannot read properties of ' + o + " (reading '" + String(k) + "')"); old = o[k]; }
+    num = typeof old === 'bigint' ? old : +old; one = typeof num === 'bigint' ? BigInt(1) : 1;
+    nv = n.op === '++' ? num + one : num - one;
+    if (a.type === 'Id') setVar(sc, a.name, nv); else o[k] = nv;
+    return n.prefix ? nv : num;
+  }
+  function assignOf(n, sc, src) {
+    var a = n.left, op = n.op, o, k, old, val;
+    if (a.type === 'Member') {
+      o = ev(a.obj, sc, src); k = a.computed ? ev(a.prop, sc, src) : a.prop;
+      if (o == null) throw new TypeError('Cannot set properties of ' + o + " (setting '" + String(k) + "')");
+    }
+    if (op === '=') val = ev(n.right, sc, src);
+    else {
+      old = a.type === 'Id' ? lookup(sc, a.name) : o[k];
+      if (op === '&&=') { if (!old) return old; val = ev(n.right, sc, src); }
+      else if (op === '||=') { if (old) return old; val = ev(n.right, sc, src); }
+      else if (op === '??=') { if (old != null) return old; val = ev(n.right, sc, src); }
+      else val = binOf(op.slice(0, -1), old, ev(n.right, sc, src));
+    }
+    if (a.type === 'Id') setVar(sc, a.name, val); else o[k] = val;
+    return val;
+  }
+  function binOf(op, l, r) {
+    switch (op) {
+      case '+': return l + r; case '-': return l - r; case '*': return l * r; case '/': return l / r; case '%': return l % r; case '**': return l ** r;
+      case '==': return l == r; case '!=': return l != r; case '===': return l === r; case '!==': return l !== r;   // eslint-disable-line eqeqeq
+      case '<': return l < r; case '>': return l > r; case '<=': return l <= r; case '>=': return l >= r;
+      case '<<': return l << r; case '>>': return l >> r; case '>>>': return l >>> r;
+      case '&': return l & r; case '|': return l | r; case '^': return l ^ r;
+      case 'in': if (r === null || (typeof r !== 'object' && typeof r !== 'function')) throw new TypeError("Cannot use 'in' operator to search for '" + String(l) + "' in " + String(r)); return l in r;
+      case 'instanceof': if (typeof r !== 'function') throw new TypeError("Right-hand side of 'instanceof' is not callable"); return l instanceof r;
+    }
+    throw new SyntaxError('ClariScript does not know the operator ' + op);
+  }
+  function memberOf(n, sc, src) {
+    var o = ev(n.obj, sc, src), k;
+    if (o === SHORT) return SHORT;
+    if (n.optional && o == null) return SHORT;
+    k = n.computed ? ev(n.prop, sc, src) : n.prop;
+    if (o == null) throw new TypeError('Cannot read properties of ' + o + " (reading '" + String(k) + "')");
+    return o[k];
+  }
+  function argsOf(list, sc, src) {
+    var a = [], i, j, sp;
+    for (i = 0; i < list.length; i++) {
+      if (list[i].type === 'Spread') { sp = spreadOf(ev(list[i].arg, sc, src), list[i].arg, src); for (j = 0; j < sp.length; j++) a.push(sp[j]); }
+      else a.push(ev(list[i], sc, src));
+    }
+    return a;
+  }
+  function callOf(n, sc, src) {
+    var c = n.callee, fn, self, k;
+    if (c.type === 'Member') {
+      self = ev(c.obj, sc, src);
+      if (self === SHORT) return SHORT;
+      if (c.optional && self == null) return SHORT;
+      k = c.computed ? ev(c.prop, sc, src) : c.prop;
+      if (self == null) throw new TypeError('Cannot read properties of ' + self + " (reading '" + String(k) + "')");
+      fn = self[k];
+    } else { fn = ev(c, sc, src); if (fn === SHORT) return SHORT; }
+    if (n.optional && fn == null) return SHORT;
+    if (typeof fn !== 'function') throw new TypeError(describe(c, src) + ' is not a function');
+    var a = argsOf(n.args, sc, src);
+    tick();
+    return fn.apply(self, a);
+  }
+  function newOf(n, sc, src) {
+    var C = ev(n.callee, sc, src);
+    if (typeof C !== 'function') throw new TypeError(describe(n.callee, src) + ' is not a constructor');
+    return Reflect.construct(C, argsOf(n.args, sc, src));
+  }
+
+  // ================= 4 THE DOOR =================
+  function runProgram(src, lexScope) {
+    var tree, h, i, r, ctx = { last: undefined };
+    var s = src.trim();
+    if (s.charAt(0) === '{' && s.charAt(s.length - 1) === '}') { try { var w = '(' + src + '\n)'; tree = parse(w); src = w; } catch (e) { tree = null; } }   // an object written bare is an object, as a console reads it
+    if (!tree) tree = parse(src);
+    enter();
+    try {
+      h = hoistOf(tree, tree.body);
+      for (i = 0; i < h.vars.length; i++) if (!(h.vars[i] in root)) root[h.vars[i]] = undefined;
+      for (i = 0; i < h.fns.length; i++) root[h.fns[i].id.name] = makeFn(h.fns[i], lexScope, src);
+      r = run(tree.body, lexScope, src, ctx);
+      if (r) throw new SyntaxError(r.s === RET ? 'a return outside a function' : 'a ' + r.s + ' outside a loop' + (r.label ? " (no label '" + r.label + "')" : ''));
+      return ctx.last;
+    } catch (e) {
+      try { if (e && typeof e === 'object' && e.clariLine == null && !e.clariAt) e.clariLine = where(src, clock.at).line; } catch (x) {}
+      throw e;
+    } finally { clock.depth--; }
+  }
+  root.ClariScript = {
+    version: VERSION,
+    parse: parse,
+    scope: function () { return scope(GLOBAL, false); },              // a scope that lasts, for a console: its let and const stay between runs
+    run: function (src, lexScope) { return runProgram(String(src), lexScope || scope(GLOBAL, false)); },
+    reads: 'var, let and const, function and arrow functions (default and rest parameters), destructuring in declarations, parameters and loops; if, for, for in, for of, while, do while, switch, try catch finally, throw, labels, return; numbers and BigInt, strings, template strings, regular expressions, arrays and objects with spread, shorthand and methods; every operator, ?. ?? and the logical assignments; new, typeof, delete, void, in, instanceof; the page\'s own functions, and functions of its own handed to the page.',
+    notYet: 'class, async and await, generators, getters and setters, tagged templates, destructuring by assignment, import and export, with, super, private names.'
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+/* ==== CLARISCRIPT END ==== */
 /* ==== BELL SHEETS: Visible Speech in threes, shown here by bela.make.js from ecouter\bell-orthoes\bell.js, which is where they are read. Do not edit here. ====
 CONSONANTS⠀IN⠀THREES  
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀lip⠀⠀⠀⠀⠀⠀front⠀⠀⠀⠀point⠀⠀⠀⠀back  
